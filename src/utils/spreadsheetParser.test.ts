@@ -275,3 +275,72 @@ test('searchStockItems matches multi-token queries across 3 databases and aggreg
   assert.equal(summary.totalRusak, 4);
   assert.equal(summary.byDatabase.length, 2);
 });
+
+test('parseStockNumber handles accounting parentheses, unicode dashes, and spaced negatives', () => {
+  assert.equal(parseStockNumber('-29'), -29);
+  assert.equal(parseStockNumber('- 29'), -29);
+  assert.equal(parseStockNumber('– 29'), -29);
+  assert.equal(parseStockNumber('− 29'), -29);
+  assert.equal(parseStockNumber('(29)'), -29);
+  assert.equal(parseStockNumber('(29) btg'), -29);
+  assert.equal(parseStockNumber('(1.250)'), -1250);
+});
+
+test('selectTargetSheet ignores stale >45-day dated tabs like 17/12/24 when newer tabs exist to the right', () => {
+  const dec17_2026 = new Date(2026, 11, 17);
+  const mixedTabs: SheetTabMeta[] = [
+    { sheetId: 1, title: '17/12/24', index: 0 },
+    { sheetId: 2, title: 'KAMIS', index: 1 },
+  ];
+  assert.equal(
+    selectTargetSheet(mixedTabs, 'auto', undefined, null, dec17_2026)?.title,
+    'KAMIS'
+  );
+
+  const archiveFollowedByLatest: SheetTabMeta[] = [
+    { sheetId: 1, title: '17/12/24', index: 0 },
+    { sheetId: 2, title: 'UPDATE STOK', index: 1 },
+  ];
+  assert.equal(
+    selectTargetSheet(archiveFollowedByLatest, 'auto', undefined, null, dec17_2026)?.title,
+    'UPDATE STOK'
+  );
+});
+
+test('parseSheetGrid prioritizes STOK AKHIR GUDANG over STOK GUDANG / KEMARIN, supports 2-row merged headers, and scans >40 rows', () => {
+  // 1. STOK GUDANG (102) vs STOK AKHIR KEMARIN vs STOK AKHIR GUDANG (-29)
+  const rows1 = [
+    ['UKURAN', 'TEBAL', 'STOK GUDANG', 'STOK AKHIR KEMARIN', 'KELUAR', 'STOK AKHIR GUDANG', 'RUSAK'],
+    ['4 X 4 B', '1 MM', '102', '80', '109', '(29)', '0'],
+  ];
+  const parsed1 = parseSheetGrid(rows1, {
+    databaseId: 'db-2',
+    databaseName: 'Database Gudang 2',
+    spreadsheetId: 's2',
+    sheetTitle: '17/12/26',
+  });
+  assert.equal(parsed1.columnMap?.stokAkhirColLetter, 'F');
+  assert.equal(parsed1.items[0].stokAkhir, -29);
+
+  // 2. 2-row merged subheader ("STOK" + "AKHIR") + deep row > 45 with data
+  const deepRows: string[][] = [
+    ['UKURAN', 'TEBAL', 'STOK GUDANG', 'KELUAR', 'STOK', 'RUSAK'],
+    ['', '', '', '', 'AKHIR', ''],
+  ];
+  for (let i = 0; i < 45; i++) {
+    deepRows.push([`ITEM ${i}`, '1 MM', '10', '0', '', '0']);
+  }
+  deepRows.push(['4 X 4 B', '1 MM', '102', '131', '– 29', '0']);
+
+  const parsed2 = parseSheetGrid(deepRows, {
+    databaseId: 'db-3',
+    databaseName: 'Database Gudang 3',
+    spreadsheetId: 's3',
+    sheetTitle: '17/12/26',
+  });
+  assert.equal(parsed2.columnMap?.stokAkhirColLetter, 'E');
+  const target = parsed2.items.find((it) => it.nama === '4 X 4 B');
+  assert.ok(target);
+  assert.equal(target.stokAkhir, -29);
+});
+

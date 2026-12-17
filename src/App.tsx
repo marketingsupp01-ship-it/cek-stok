@@ -26,6 +26,7 @@ import type {
   DatabaseSlotConfig,
   DatabaseSyncStatus,
   StockItem,
+  TabSyncMode,
 } from './types/inventory';
 
 export default function App() {
@@ -233,6 +234,25 @@ export default function App() {
     await runSync(nextSlots, token);
   };
 
+  const handleChangeSlotTab = async (
+    databaseId: string,
+    tabMode: TabSyncMode,
+    manualTabTitle?: string
+  ) => {
+    const nextSlots = slots.map((slot) =>
+      slot.id === databaseId
+        ? {
+            ...slot,
+            tabMode,
+            manualTabTitle: tabMode === 'manual' ? manualTabTitle : undefined,
+          }
+        : slot
+    );
+    setSlots(nextSlots);
+    saveDatabaseSlots(nextSlots);
+    await runSync(nextSlots, token);
+  };
+
   if (isCheckingAuth) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
@@ -268,12 +288,16 @@ export default function App() {
         {activeTab === 'search' && (
           <StockSearchWorkspace
             items={items}
+            slots={slots}
             statuses={statuses}
             isSyncing={isSyncing}
             lowStockThreshold={settings.lowStockThreshold}
             lastSyncedAt={lastSyncedAt}
             tabSwitchNotice={tabSwitchNotice}
             onDismissTabNotice={() => setTabSwitchNotice(null)}
+            onChangeSlotTab={(databaseId, tabMode, manualTabTitle) =>
+              void handleChangeSlotTab(databaseId, tabMode, manualTabTitle)
+            }
             onGoToConfig={() => setActiveTab('config')}
             onGoToColumns={() => setActiveTab('columns')}
           />

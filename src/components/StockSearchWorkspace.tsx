@@ -7,32 +7,42 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  DatabaseSlotConfig,
   DatabaseSyncStatus,
   StockItem,
   StockStatusFilter,
+  TabSyncMode,
 } from '../types/inventory';
 import { searchStockItems } from '../utils/spreadsheetParser';
 
 interface StockSearchWorkspaceProps {
   items: StockItem[];
+  slots: DatabaseSlotConfig[];
   statuses: DatabaseSyncStatus[];
   isSyncing: boolean;
   lowStockThreshold: number;
   lastSyncedAt: string | null;
   tabSwitchNotice: string | null;
   onDismissTabNotice: () => void;
+  onChangeSlotTab: (
+    databaseId: string,
+    tabMode: TabSyncMode,
+    manualTabTitle?: string
+  ) => void;
   onGoToConfig: () => void;
   onGoToColumns: () => void;
 }
 
 export function StockSearchWorkspace({
   items,
+  slots,
   statuses,
   isSyncing,
   lowStockThreshold,
   lastSyncedAt,
   tabSwitchNotice,
   onDismissTabNotice,
+  onChangeSlotTab,
   onGoToConfig,
   onGoToColumns,
 }: StockSearchWorkspaceProps) {
@@ -97,6 +107,33 @@ export function StockSearchWorkspace({
         selectedStatus?.columnMap?.panjangHeaderLabel ?? 'Panjang / Mark',
     };
   }, [selectedDb, activeDbStatuses]);
+
+  const statusByDbId = useMemo(() => {
+    const map = new Map<string, DatabaseSyncStatus>();
+    for (const st of activeDbStatuses) {
+      map.set(st.databaseId, st);
+    }
+    return map;
+  }, [activeDbStatuses]);
+
+  const slotByDbId = useMemo(() => {
+    const map = new Map<string, DatabaseSlotConfig>();
+    for (const sl of slots) {
+      map.set(sl.id, sl);
+    }
+    return map;
+  }, [slots]);
+
+  const duplicateSheetGroups = useMemo(() => {
+    const byId = new Map<string, string[]>();
+    for (const st of activeDbStatuses) {
+      if (!st.spreadsheetId) continue;
+      const list = byId.get(st.spreadsheetId) ?? [];
+      list.push(st.label);
+      byId.set(st.spreadsheetId, list);
+    }
+    return Array.from(byId.values()).filter((names) => names.length > 1);
+  }, [activeDbStatuses]);
 
   return (
     <section className="space-y-5">
@@ -251,6 +288,93 @@ export function StockSearchWorkspace({
             )}
           </div>
         </div>
+
+        {/* Inline Active Tab Switcher & Detected Column Audit Strip */}
+        {activeDbStatuses.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-3">
+            {activeDbStatuses.map((db) => {
+              const slot = slotByDbId.get(db.databaseId);
+              const visibleTabs = db.availableTabs.filter((t) => !t.hidden);
+              const selectValue =
+                slot?.tabMode === 'manual' && slot.manualTabTitle
+                  ? slot.manualTabTitle
+                  : '__auto__';
+
+              return (
+                <div
+                  key={db.databaseId}
+                  className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5 flex flex-col gap-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {db.label}
+                    </span>
+                    <span className="font-mono-tabular text-[11px] text-slate-500 whitespace-nowrap">
+                      {db.columnMap?.stokAkhirColLetter
+                        ? `Stok: Kol ${db.columnMap.stokAkhirColLetter}`
+                        : 'Kolom ?'}
+                      {db.columnMap?.rusakColLetter
+                        ? ` · Rusak: ${db.columnMap.rusakColLetter}`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor={`tab-select-${db.databaseId}`}
+                      className="text-[11px] text-slate-500 shrink-0"
+                    >
+                      Tab:
+                    </label>
+                    <select
+                      id={`tab-select-${db.databaseId}`}
+                      aria-label={`Pilih tab sheet untuk ${db.label}`}
+                      value={selectValue}
+                      disabled={isSyncing || visibleTabs.length === 0}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__auto__') {
+                          onChangeSlotTab(db.databaseId, 'auto');
+                        } else {
+                          onChangeSlotTab(db.databaseId, 'manual', val);
+                        }
+                      }}
+                      className="flex-1 min-w-0 px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-blue-700 disabled:opacity-60"
+                    >
+                      <option value="__auto__">
+                        {db.activeTabTitle
+                          ? `Otomatis (${db.activeTabTitle})`
+                          : 'Otomatis (Tab Terbaru)'}
+                      </option>
+                      {visibleTabs.map((tab) => (
+                        <option key={tab.sheetId} value={tab.title}>
+                          {tab.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Duplicate Spreadsheet URL hint if two slots point to the same file */}
+        {duplicateSheetGroups.length > 0 && (
+          <div className="mt-3 text-xs text-amber-800 flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            <span>
+              Catatan: {duplicateSheetGroups.map((g) => g.join(' & ')).join('; ')}{' '}
+              memakai link spreadsheet yang sama sehingga datanya muncul ganda.
+            </span>
+            <button
+              type="button"
+              onClick={onGoToConfig}
+              className="font-semibold underline whitespace-nowrap shrink-0"
+            >
+              Ubah Link
+            </button>
+          </div>
+        )}
 
         {/* Per-database breakdown when actively searching */}
         {query.trim() && summary.byDatabase.length > 0 && (
@@ -423,6 +547,10 @@ export function StockSearchWorkspace({
                           ? { label: 'Menipis', cls: 'text-amber-700' }
                           : { label: 'Tersedia', cls: 'text-emerald-700' };
 
+                      const dbColLetter =
+                        statusByDbId.get(item.databaseId)?.columnMap
+                          ?.stokAkhirColLetter ?? null;
+
                       return (
                         <tr
                           key={item.id}
@@ -439,6 +567,7 @@ export function StockSearchWorkspace({
                               <span aria-hidden="true">·</span>
                               <span className="font-mono-tabular">
                                 Baris {item.rowNumber}
+                                {dbColLetter ? ` · Kol ${dbColLetter}` : ''}
                               </span>
                             </div>
                           </td>

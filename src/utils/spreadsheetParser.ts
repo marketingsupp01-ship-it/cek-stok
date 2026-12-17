@@ -111,8 +111,10 @@ export function parseTabDateKey(
     if (isValidYmd(y, m, d)) return y * 10000 + m * 100 + d;
   }
 
-  // 2) DD/MM/YYYY or DD/MM/YY (including -, .)
-  const dmyFull = upper.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
+  // 2) DD/MM/YYYY or DD/MM/YY (including -, ., and optional spaces around separators)
+  const dmyFull = upper.match(
+    /\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{2,4})\b/
+  );
   if (dmyFull) {
     const d = Number.parseInt(dmyFull[1], 10);
     const m = Number.parseInt(dmyFull[2], 10);
@@ -140,7 +142,7 @@ export function parseTabDateKey(
   }
 
   // 4) DD/MM or DD-MM without year
-  const dmOnly = upper.match(/\b(\d{1,2})[-/.](\d{1,2})\b/);
+  const dmOnly = upper.match(/\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\b/);
   if (dmOnly) {
     const d = Number.parseInt(dmOnly[1], 10);
     const m = Number.parseInt(dmOnly[2], 10);
@@ -149,7 +151,23 @@ export function parseTabDateKey(
     }
   }
 
+  // 5) Compact 6-digit DDMMYY (e.g. "171226")
+  const compactDmy = upper.match(/\b(\d{2})(\d{2})(\d{2})\b/);
+  if (compactDmy) {
+    const d = Number.parseInt(compactDmy[1], 10);
+    const m = Number.parseInt(compactDmy[2], 10);
+    const y = 2000 + Number.parseInt(compactDmy[3], 10);
+    if (isValidYmd(y, m, d)) return y * 10000 + m * 100 + d;
+  }
+
   return null;
+}
+
+function dateKeyToEpochDays(dateKey: number): number {
+  const y = Math.floor(dateKey / 10000);
+  const m = Math.floor((dateKey % 10000) / 100) - 1;
+  const d = dateKey % 100;
+  return Math.floor(Date.UTC(y, m, d) / 86400000);
 }
 
 /**
@@ -191,30 +209,43 @@ export function selectTargetSheet(
   const monthIdx = referenceDate.getMonth();
   const yearNum = referenceDate.getFullYear();
   const todayKey = yearNum * 10000 + (monthIdx + 1) * 100 + dayNum;
+  const todayEpochDays = dateKeyToEpochDays(todayKey);
   const todayDayName = INDONESIAN_DAYS[referenceDate.getDay()];
 
   const datedTabs = pool
-    .map((tab) => ({
+    .map((tab, poolIdx) => ({
       tab,
+      poolIdx,
       dateKey: parseTabDateKey(tab.title, yearNum),
     }))
-    .filter((entry): entry is { tab: SheetTabMeta; dateKey: number } => entry.dateKey !== null);
+    .filter(
+      (
+        entry
+      ): entry is { tab: SheetTabMeta; poolIdx: number; dateKey: number } =>
+        entry.dateKey !== null
+    );
 
+  // 1) Exact match for today's date (if duplicates exist, pick the rightmost)
+  const exactToday = datedTabs.filter((entry) => entry.dateKey === todayKey);
+  if (exactToday.length > 0) {
+    return exactToday[exactToday.length - 1].tab;
+  }
+
+  // 2) Check for a recent dated tab (within the past 45 days or up to 2 days ahead)
   if (datedTabs.length > 0) {
-    // 1) Prefer exact match for today's date (if duplicates exist, pick the rightmost)
-    const exactToday = datedTabs.filter((entry) => entry.dateKey === todayKey);
-    if (exactToday.length > 0) {
-      return exactToday[exactToday.length - 1].tab;
-    }
-
-    // 2) Otherwise pick the newest dated tab overall (handles new daily tabs across timezones or morning before today's tab is made)
     let newest = datedTabs[0];
     for (const entry of datedTabs) {
       if (entry.dateKey >= newest.dateKey) {
         newest = entry;
       }
     }
-    return newest.tab;
+    const ageDays = todayEpochDays - dateKeyToEpochDays(newest.dateKey);
+    const hasNewerTabsToRight = newest.poolIdx < pool.length - 1;
+
+    // Only trust an old dated tab if it's recent (<= 45 days) OR there are no newer tabs to its right
+    if (ageDays <= 45 || !hasNewerTabsToRight) {
+      return newest.tab;
+    }
   }
 
   // 3) Match Indonesian day name (e.g. "SELASA", "KAMIS")
@@ -231,6 +262,7 @@ export function selectTargetSheet(
 
 /**
  * Parses Indonesian and international stock numbers cleanly.
+ * Supports negative values like "-29", "- 29", "– 29", and "(29)".
  */
 export function parseStockNumber(raw: unknown): number {
   if (typeof raw === 'number') {
@@ -242,29 +274,41 @@ export function parseStockNumber(raw: unknown): number {
     return 0;
   }
 
-  let cleaned = str
+  // Normalize Unicode minus/en-dash/em-dash to ASCII '-'
+  let working = str.replace(/[−–—]/g, '-');
+
+  working = working
     .replace(/\b(btg|batang|pcs|lbr|lembar|roll|dus|zak|unit|mtr|meter)\b/gi, '')
     .trim();
 
-  cleaned = cleaned.replace(/\s+/g, '');
+  // Handle accounting negative format "(29)" or "(1.250)"
+  let isAccountingNegative = false;
+  const parenMatch = working.match(/^\(\s*(.+?)\s*\)$/);
+  if (parenMatch) {
+    isAccountingNegative = true;
+    working = parenMatch[1];
+  }
+
+  const cleaned = working.replace(/\s+/g, '');
 
   const numericMatch = cleaned.match(/^-?[\d.,]+/);
   if (!numericMatch) return 0;
   const token = numericMatch[0];
 
+  let value = 0;
   if (/^-?\d{1,3}(\.\d{3})+$/.test(token)) {
-    return Number.parseInt(token.replace(/\./g, ''), 10) || 0;
-  }
-  if (/^-?\d{1,3}(,\d{3})+$/.test(token)) {
-    return Number.parseInt(token.replace(/,/g, ''), 10) || 0;
-  }
-  if (/^-?\d+,\d+$/.test(token)) {
+    value = Number.parseInt(token.replace(/\./g, ''), 10) || 0;
+  } else if (/^-?\d{1,3}(,\d{3})+$/.test(token)) {
+    value = Number.parseInt(token.replace(/,/g, ''), 10) || 0;
+  } else if (/^-?\d+,\d+$/.test(token)) {
     const parsed = Number.parseFloat(token.replace(',', '.'));
-    return Number.isFinite(parsed) ? parsed : 0;
+    value = Number.isFinite(parsed) ? parsed : 0;
+  } else {
+    const parsed = Number.parseFloat(token.replace(/,/g, ''));
+    value = Number.isFinite(parsed) ? parsed : 0;
   }
 
-  const parsed = Number.parseFloat(token.replace(/,/g, ''));
-  return Number.isFinite(parsed) ? parsed : 0;
+  return isAccountingNegative && value > 0 ? -value : value;
 }
 
 /**
@@ -322,7 +366,15 @@ function isSpec2Header(h: string): boolean {
 }
 
 function isStokAkhirHeader(h: string): boolean {
-  if (!h || h.includes('AWAL')) return false;
+  if (
+    !h ||
+    h.includes('AWAL') ||
+    h.includes('KEMARIN') ||
+    h.includes('LALU') ||
+    h.includes('SEBELUM')
+  ) {
+    return false;
+  }
   if (
     h === 'STOK AKHIR GUDANG' ||
     h === 'STOCK AKHIR GUDANG' ||
@@ -376,12 +428,39 @@ function hasColumnDataBelow(
   startRow: number,
   colIndex: number
 ): boolean {
-  const limit = Math.min(rows.length, startRow + 40);
-  for (let r = startRow; r < limit; r++) {
+  for (let r = startRow; r < rows.length; r++) {
     const val = normalizeText(rows[r]?.[colIndex]);
     if (val !== '') return true;
   }
   return false;
+}
+
+function getMergedHeaders(
+  normalizedRow: string[],
+  normalizedNext: string[]
+): string[] {
+  const maxCols = Math.max(normalizedRow.length, normalizedNext.length);
+  const mergedHeaders: string[] = [];
+  for (let c = 0; c < maxCols; c++) {
+    const top = normalizedRow[c] ?? '';
+    const sub = normalizedNext[c] ?? '';
+    mergedHeaders.push(top && sub && top !== sub ? `${top} ${sub}` : top || sub);
+  }
+  return mergedHeaders;
+}
+
+function checkNextRowIsSubheader(
+  normalizedNext: string[],
+  mergedHeaders: string[],
+  namaCol: number
+): boolean {
+  const nextRowHasEmptyItemCell = (normalizedNext[namaCol] ?? '') === '';
+  return (
+    normalizedNext.some(isStokAkhirHeader) ||
+    normalizedNext.some(isRusakHeader) ||
+    normalizedNext.some(isTotalKeluarHeader) ||
+    (nextRowHasEmptyItemCell && mergedHeaders.some(isStokAkhirHeader))
+  );
 }
 
 /**
@@ -413,25 +492,54 @@ export function detectHeaderAndColumns(
 
     const tebalCol = findColPreferRight(isSpec1Header);
     const panjangCol = findColPreferRight(isSpec2Header);
+    const maxCols = Math.max(normalizedRow.length, normalizedNext.length);
+    const mergedHeaders = getMergedHeaders(normalizedRow, normalizedNext);
+
+    const nextRowIsSubheader = checkNextRowIsSubheader(
+      normalizedNext,
+      mergedHeaders,
+      namaCol
+    );
+
     const hasStockSignal =
       normalizedRow.some(isStokAkhirHeader) ||
-      normalizedNext.some(isStokAkhirHeader);
+      normalizedNext.some(isStokAkhirHeader) ||
+      (nextRowIsSubheader && mergedHeaders.some(isStokAkhirHeader));
 
     if (tebalCol === -1 && panjangCol === -1 && !hasStockSignal) {
       continue;
     }
 
-    const maxCols = Math.max(normalizedRow.length, normalizedNext.length);
     const combinedHeaders: string[] = [];
     for (let c = 0; c < maxCols; c++) {
       const top = normalizedRow[c] ?? '';
       const sub = normalizedNext[c] ?? '';
-      combinedHeaders.push(top || sub);
+      const merged = mergedHeaders[c] ?? '';
+      if (nextRowIsSubheader) {
+        if (
+          sub &&
+          (isStokAkhirHeader(sub) ||
+            isRusakHeader(sub) ||
+            isTotalKeluarHeader(sub) ||
+            isSoHeader(sub))
+        ) {
+          combinedHeaders.push(sub);
+        } else if (
+          merged &&
+          (isStokAkhirHeader(merged) ||
+            isRusakHeader(merged) ||
+            isTotalKeluarHeader(merged) ||
+            isSoHeader(merged))
+        ) {
+          combinedHeaders.push(merged);
+        } else {
+          combinedHeaders.push(top || sub);
+        }
+      } else {
+        combinedHeaders.push(top || sub);
+      }
     }
 
-    const nextRowIsSubheader =
-      normalizedRow.some(isStokAkhirHeader) === false &&
-      normalizedNext.some(isStokAkhirHeader);
     const dataStartRow = nextRowIsSubheader ? r + 2 : r + 1;
     const headerScan = nextRowIsSubheader ? combinedHeaders : normalizedRow;
 
@@ -458,7 +566,17 @@ export function detectHeaderAndColumns(
       return candidates[candidates.length - 1];
     };
 
-    const stokAkhirCol = pickRightmostActive(stokCandidates);
+    // Prioritize "STOK AKHIR GUDANG" > any "*AKHIR*" > general "STOK GUDANG"
+    const akhirGudangSpecific = stokCandidates.filter(
+      (c) => headerScan[c].includes('AKHIR') && headerScan[c].includes('GUDANG')
+    );
+    const akhirSpecific = stokCandidates.filter((c) =>
+      headerScan[c].includes('AKHIR')
+    );
+    const stokAkhirCol =
+      pickRightmostActive(akhirGudangSpecific) ??
+      pickRightmostActive(akhirSpecific) ??
+      pickRightmostActive(stokCandidates);
 
     let rusakCol: number | null = pickRightmostActive(rusakCandidates);
     if (stokAkhirCol !== null && rusakCandidates.length > 1) {
@@ -541,8 +659,14 @@ export function parseSheetGrid(
   const items: StockItem[] = [];
   let lastNama = '';
 
+  const headerRow = (rows[columnMap.headerRowNumber - 1] ?? []).map(normalizeHeader);
   const nextRow = (rows[columnMap.headerRowNumber] ?? []).map(normalizeHeader);
-  const startIndex = nextRow.some(isStokAkhirHeader)
+  const nextRowIsSubheader = checkNextRowIsSubheader(
+    nextRow,
+    getMergedHeaders(headerRow, nextRow),
+    columnMap.namaCol
+  );
+  const startIndex = nextRowIsSubheader
     ? columnMap.headerRowNumber + 1
     : columnMap.headerRowNumber;
 
