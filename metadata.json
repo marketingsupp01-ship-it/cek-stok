@@ -1,0 +1,8 @@
+{
+  "name": "CekStok Gudang",
+  "description": "Pemeriksa stok gudang otomatis dari 3 database Google Spreadsheet dengan deteksi kolom dinamis Stok Akhir Gudang dan Rusak.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
