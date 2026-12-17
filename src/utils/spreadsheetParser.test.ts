@@ -6,6 +6,7 @@ import {
   extractSpreadsheetInfo,
   parseSheetGrid,
   parseStockNumber,
+  parseTabDateKey,
   searchStockItems,
   selectTargetSheet,
 } from './spreadsheetParser';
@@ -35,7 +36,34 @@ test('colIndexToLetter converts column indexes accurately', () => {
   assert.equal(colIndexToLetter(26), 'AA');
 });
 
-test('selectTargetSheet picks today date/day tab automatically and supports overrides', () => {
+test('selectTargetSheet picks today date/day tab automatically, handles DD/MM/YY tabs, and moves to newly added sheet', () => {
+  assert.equal(parseTabDateKey('17/12/26'), 20261217);
+  assert.equal(parseTabDateKey('01/12/26'), 20261201);
+  assert.equal(parseTabDateKey('17 DES 26'), 20261217);
+
+  // User's actual DD/MM/YY tab sequence
+  const dailyTabs: SheetTabMeta[] = [
+    { sheetId: 1, title: '26/11/26', index: 0 },
+    { sheetId: 2, title: '01/12/26', index: 1 },
+    { sheetId: 3, title: '15/12/26', index: 2 },
+    { sheetId: 4, title: '16/12/26', index: 3 },
+  ];
+  const dec16 = new Date(2026, 11, 16);
+  const dec17 = new Date(2026, 11, 17);
+
+  assert.equal(selectTargetSheet(dailyTabs, 'auto', undefined, null, dec16)?.title, '16/12/26');
+  // Before 17/12/26 sheet is created on Dec 17 morning, stays on newest 16/12/26
+  assert.equal(selectTargetSheet(dailyTabs, 'auto', undefined, null, dec17)?.title, '16/12/26');
+
+  // Once admin adds new sheet 17/12/26, automatically switches to 17/12/26
+  const withNewSheet: SheetTabMeta[] = [
+    ...dailyTabs,
+    { sheetId: 5, title: '17/12/26', index: 4 },
+  ];
+  assert.equal(selectTargetSheet(withNewSheet, 'auto', undefined, null, dec17)?.title, '17/12/26');
+  // Even if browser clock is still Dec 16, picks newly added 17/12/26 if exact today isn't preferred or Dec 16 matches today
+  assert.equal(selectTargetSheet(withNewSheet, 'auto', undefined, null, dec16)?.title, '16/12/26');
+
   const tabs: SheetTabMeta[] = [
     { sheetId: 1, title: 'SENIN', index: 0 },
     { sheetId: 2, title: 'SELASA', index: 1 },
@@ -51,7 +79,6 @@ test('selectTargetSheet picks today date/day tab automatically and supports over
     { sheetId: 11, title: '16 DES', index: 1 },
     { sheetId: 12, title: 'SELASA', index: 2 },
   ];
-  const dec16 = new Date(2026, 11, 16);
   assert.equal(selectTargetSheet(dateTabs, 'auto', undefined, null, dec16)?.title, '16 DES');
 
   const genericTabs: SheetTabMeta[] = [

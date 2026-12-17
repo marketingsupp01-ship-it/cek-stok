@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { ColumnMapView } from './components/ColumnMapView';
 import { SignedOutLanding } from './components/SignedOutLanding';
@@ -47,6 +47,11 @@ export default function App() {
   const [items, setItems] = useState<StockItem[]>([]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [tabSwitchNotice, setTabSwitchNotice] = useState<string | null>(null);
+
+  const prevTabsRef = useRef<Record<string, string>>({});
+  const lastSyncEpochRef = useRef<number>(0);
+  const lastSyncDateRef = useRef<string>(new Date().toDateString());
 
   const hasConfiguredSheets = useMemo(
     () => slots.some((s) => s.enabled && s.urlOrId.trim().length > 0),
@@ -64,7 +69,29 @@ export default function App() {
         const results = await Promise.all(
           targetSlots.map((slot) => syncDatabaseSlot(slot, activeToken))
         );
-        setStatuses(results.map((r) => r.syncStatus));
+        const nextStatuses = results.map((r) => r.syncStatus);
+
+        const switchedLabels: string[] = [];
+        const nextTabsMap: Record<string, string> = {};
+        for (const st of nextStatuses) {
+          if (st.status === 'success' && st.activeTabTitle) {
+            nextTabsMap[st.databaseId] = st.activeTabTitle;
+            const prevTitle = prevTabsRef.current[st.databaseId];
+            if (prevTitle && prevTitle !== st.activeTabTitle) {
+              switchedLabels.push(`${st.label}: ${prevTitle} → ${st.activeTabTitle}`);
+            }
+          }
+        }
+        prevTabsRef.current = nextTabsMap;
+        if (switchedLabels.length > 0) {
+          setTabSwitchNotice(
+            `Tab harian otomatis diperbarui ke sheet baru (${switchedLabels.join(', ')}).`
+          );
+        }
+
+        lastSyncEpochRef.current = Date.now();
+        lastSyncDateRef.current = new Date().toDateString();
+        setStatuses(nextStatuses);
         setItems(results.flatMap((r) => r.items));
         setLastSyncedAt(new Date().toISOString());
       } catch (err) {
@@ -110,16 +137,43 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsAuth, token]);
 
-  // Auto-refresh interval for daily automatic updates
+  // Auto-refresh interval + midnight date-rollover + focus/visibility detection
   useEffect(() => {
-    if (needsAuth || !token || settings.autoRefreshSeconds <= 0) return;
-    if (!hasConfiguredSheets) return;
+    if (needsAuth || !token || !hasConfiguredSheets) return;
 
-    const timer = window.setInterval(() => {
-      void runSync(slots, token);
-    }, settings.autoRefreshSeconds * 1000);
+    const intervalTimer =
+      settings.autoRefreshSeconds > 0
+        ? window.setInterval(() => {
+            void runSync(slots, token);
+          }, settings.autoRefreshSeconds * 1000)
+        : null;
 
-    return () => window.clearInterval(timer);
+    // Detect calendar day change every 30s so date rollover immediately checks new tab
+    const dateWatchTimer = window.setInterval(() => {
+      const currentDateStr = new Date().toDateString();
+      if (currentDateStr !== lastSyncDateRef.current) {
+        void runSync(slots, token);
+      }
+    }, 30000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const elapsed = Date.now() - lastSyncEpochRef.current;
+      const dateChanged = new Date().toDateString() !== lastSyncDateRef.current;
+      if (dateChanged || elapsed >= 15000) {
+        void runSync(slots, token);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      if (intervalTimer !== null) window.clearInterval(intervalTimer);
+      window.clearInterval(dateWatchTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
   }, [
     needsAuth,
     token,
@@ -218,6 +272,8 @@ export default function App() {
             isSyncing={isSyncing}
             lowStockThreshold={settings.lowStockThreshold}
             lastSyncedAt={lastSyncedAt}
+            tabSwitchNotice={tabSwitchNotice}
+            onDismissTabNotice={() => setTabSwitchNotice(null)}
             onGoToConfig={() => setActiveTab('config')}
             onGoToColumns={() => setActiveTab('columns')}
           />

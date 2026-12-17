@@ -115,6 +115,7 @@ export async function syncDatabaseSlot(
       spreadsheetId
     )}?fields=properties.title,sheets.properties`,
     {
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
@@ -199,6 +200,7 @@ export async function syncDatabaseSlot(
       spreadsheetId
     )}/values/${range}?valueRenderOption=FORMATTED_VALUE`,
     {
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },

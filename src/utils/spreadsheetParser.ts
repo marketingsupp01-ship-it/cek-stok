@@ -87,6 +87,72 @@ function normalizeHeader(value: unknown): string {
 }
 
 /**
+ * Parses a date key (YYYYMMDD integer) from common spreadsheet tab names:
+ * - "17/12/26", "17-12-26", "17.12.26"
+ * - "17/12/2026", "2026-12-17"
+ * - "17/12", "17 DES", "17 DES 26", "17 DESEMBER 2026"
+ */
+export function parseTabDateKey(
+  title: string,
+  fallbackYear: number = new Date().getFullYear()
+): number | null {
+  const upper = normalizeHeader(title);
+  if (!upper) return null;
+
+  const isValidYmd = (y: number, m: number, d: number) =>
+    m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 2000 && y <= 2099;
+
+  // 1) YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = upper.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+  if (isoMatch) {
+    const y = Number.parseInt(isoMatch[1], 10);
+    const m = Number.parseInt(isoMatch[2], 10);
+    const d = Number.parseInt(isoMatch[3], 10);
+    if (isValidYmd(y, m, d)) return y * 10000 + m * 100 + d;
+  }
+
+  // 2) DD/MM/YYYY or DD/MM/YY (including -, .)
+  const dmyFull = upper.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/);
+  if (dmyFull) {
+    const d = Number.parseInt(dmyFull[1], 10);
+    const m = Number.parseInt(dmyFull[2], 10);
+    let y = Number.parseInt(dmyFull[3], 10);
+    if (y < 100) y += 2000;
+    if (isValidYmd(y, m, d)) return y * 10000 + m * 100 + d;
+  }
+
+  // 3) DD MMM [YY|YYYY] (e.g. "17 DES", "17 DES 26")
+  for (let idx = 0; idx < INDONESIAN_MONTHS.length; idx++) {
+    for (const monthName of INDONESIAN_MONTHS[idx]) {
+      const re = new RegExp(
+        `\\b(\\d{1,2})\\s*[-/ ]?\\s*${monthName}(?:\\s*[-/ ]?\\s*(\\d{2,4}))?\\b`,
+        'i'
+      );
+      const match = upper.match(re);
+      if (match) {
+        const d = Number.parseInt(match[1], 10);
+        const m = idx + 1;
+        let y = match[2] ? Number.parseInt(match[2], 10) : fallbackYear;
+        if (y < 100) y += 2000;
+        if (isValidYmd(y, m, d)) return y * 10000 + m * 100 + d;
+      }
+    }
+  }
+
+  // 4) DD/MM or DD-MM without year
+  const dmOnly = upper.match(/\b(\d{1,2})[-/.](\d{1,2})\b/);
+  if (dmOnly) {
+    const d = Number.parseInt(dmOnly[1], 10);
+    const m = Number.parseInt(dmOnly[2], 10);
+    if (isValidYmd(fallbackYear, m, d)) {
+      return fallbackYear * 10000 + m * 100 + d;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Selects the target sheet tab inside a spreadsheet based on sync mode and today's date/day.
  */
 export function selectTargetSheet(
@@ -124,31 +190,34 @@ export function selectTargetSheet(
   const dayNum = referenceDate.getDate();
   const monthIdx = referenceDate.getMonth();
   const yearNum = referenceDate.getFullYear();
-  const dayStr = String(dayNum);
-  const dayPadded = dayStr.padStart(2, '0');
-  const monthPadded = String(monthIdx + 1).padStart(2, '0');
-  const monthNames = INDONESIAN_MONTHS[monthIdx] ?? [];
+  const todayKey = yearNum * 10000 + (monthIdx + 1) * 100 + dayNum;
   const todayDayName = INDONESIAN_DAYS[referenceDate.getDay()];
 
-  const dateMatch = pool.find((s) => {
-    const upper = normalizeHeader(s.title);
-    if (
-      upper.includes(`${dayPadded}/${monthPadded}`) ||
-      upper.includes(`${dayStr}/${monthIdx + 1}`) ||
-      upper.includes(`${dayPadded}-${monthPadded}`) ||
-      upper.includes(`${dayStr}-${monthIdx + 1}`) ||
-      upper.includes(`${dayPadded}.${monthPadded}`) ||
-      upper.includes(`${yearNum}-${monthPadded}-${dayPadded}`)
-    ) {
-      return true;
-    }
-    return monthNames.some((m) => {
-      const re = new RegExp(`\\b0?${dayNum}\\s*[-/ ]?\\s*${m}\\b`, 'i');
-      return re.test(upper);
-    });
-  });
-  if (dateMatch) return dateMatch;
+  const datedTabs = pool
+    .map((tab) => ({
+      tab,
+      dateKey: parseTabDateKey(tab.title, yearNum),
+    }))
+    .filter((entry): entry is { tab: SheetTabMeta; dateKey: number } => entry.dateKey !== null);
 
+  if (datedTabs.length > 0) {
+    // 1) Prefer exact match for today's date (if duplicates exist, pick the rightmost)
+    const exactToday = datedTabs.filter((entry) => entry.dateKey === todayKey);
+    if (exactToday.length > 0) {
+      return exactToday[exactToday.length - 1].tab;
+    }
+
+    // 2) Otherwise pick the newest dated tab overall (handles new daily tabs across timezones or morning before today's tab is made)
+    let newest = datedTabs[0];
+    for (const entry of datedTabs) {
+      if (entry.dateKey >= newest.dateKey) {
+        newest = entry;
+      }
+    }
+    return newest.tab;
+  }
+
+  // 3) Match Indonesian day name (e.g. "SELASA", "KAMIS")
   const dayMatch = pool.find((s) => {
     const upper = normalizeHeader(s.title).replace(/['’]/g, '');
     const re = new RegExp(`\\b${todayDayName}\\b`, 'i');
@@ -156,6 +225,7 @@ export function selectTargetSheet(
   });
   if (dayMatch) return dayMatch;
 
+  // 4) Fallback to rightmost visible tab (newly created daily sheets)
   return pool[pool.length - 1];
 }
 

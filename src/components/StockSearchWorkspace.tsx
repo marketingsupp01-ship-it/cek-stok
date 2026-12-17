@@ -19,6 +19,8 @@ interface StockSearchWorkspaceProps {
   isSyncing: boolean;
   lowStockThreshold: number;
   lastSyncedAt: string | null;
+  tabSwitchNotice: string | null;
+  onDismissTabNotice: () => void;
   onGoToConfig: () => void;
   onGoToColumns: () => void;
 }
@@ -29,6 +31,8 @@ export function StockSearchWorkspace({
   isSyncing,
   lowStockThreshold,
   lastSyncedAt,
+  tabSwitchNotice,
+  onDismissTabNotice,
   onGoToConfig,
   onGoToColumns,
 }: StockSearchWorkspaceProps) {
@@ -234,6 +238,17 @@ export function StockSearchWorkspace({
                 Pukul {formattedLastSync}
               </button>
             </div>
+            {syncedSuccessCount > 0 && (
+              <div className="mt-1 text-[11px] text-slate-500 truncate">
+                Tab aktif:{' '}
+                <span className="font-mono-tabular font-medium text-slate-700">
+                  {activeDbStatuses
+                    .filter((s) => s.status === 'success' && s.activeTabTitle)
+                    .map((s) => s.activeTabTitle)
+                    .join(' · ')}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -264,6 +279,24 @@ export function StockSearchWorkspace({
           </div>
         )}
       </div>
+
+      {/* Automatic daily tab switch notification */}
+      {tabSwitchNotice && (
+        <div
+          role="status"
+          className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm text-blue-900"
+        >
+          <span>{tabSwitchNotice}</span>
+          <button
+            type="button"
+            onClick={onDismissTabNotice}
+            aria-label="Tutup pemberitahuan pembaruan tab"
+            className="text-blue-700 hover:text-blue-900 p-1 shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Sync errors if any spreadsheet had issues */}
       {errorStatuses.length > 0 && (

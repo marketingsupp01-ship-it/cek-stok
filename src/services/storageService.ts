@@ -33,7 +33,7 @@ export const DEFAULT_SLOTS: DatabaseSlotConfig[] = [
 ];
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  autoRefreshSeconds: 300,
+  autoRefreshSeconds: 60,
   lowStockThreshold: 10,
 };
 
