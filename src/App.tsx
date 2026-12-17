@@ -139,11 +139,21 @@ export default function App() {
         setUser(result.user);
         setNeedsAuth(false);
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('Login failed:', err);
-      setAuthNotice(
-        'Proses masuk dibatalkan atau jendela pop-up diblokir. Izinkan pop-up browser lalu coba lagi.'
-      );
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Domain "${window.location.hostname}" belum terdaftar di Firebase Authorized Domains. Tambahkan domain ini di pengaturan Firebase Authentication atau buka aplikasi melalui link AI Studio.`
+        );
+      } else {
+        setAuthNotice(
+          'Proses masuk dibatalkan atau jendela pop-up diblokir. Izinkan pop-up browser lalu coba lagi.'
+        );
+      }
     } finally {
       setIsLoggingIn(false);
     }
