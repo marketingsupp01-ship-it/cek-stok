@@ -166,17 +166,17 @@ export function ColumnMapView({
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
                     <ColumnCell
-                      title="NAMA"
+                      title={st.columnMap.namaHeaderLabel}
                       letter={st.columnMap.namaColLetter}
                       tone="neutral"
                     />
                     <ColumnCell
-                      title="TEBAL"
+                      title={st.columnMap.tebalHeaderLabel ?? 'TEBAL / Ø'}
                       letter={st.columnMap.tebalColLetter}
                       tone="neutral"
                     />
                     <ColumnCell
-                      title="PANJANG"
+                      title={st.columnMap.panjangHeaderLabel ?? 'PANJANG / MARK'}
                       letter={st.columnMap.panjangColLetter}
                       tone="neutral"
                     />

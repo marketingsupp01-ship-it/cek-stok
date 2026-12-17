@@ -60,8 +60,9 @@ export function SpreadsheetConfigView({
             Konfigurasi 3 Database Google Spreadsheet
           </h1>
           <p className="mt-1 text-sm text-slate-600 max-w-2xl">
-            Tempelkan hingga 3 link Google Spreadsheet yang memiliki format
-            kolom NAMA, TEBAL, PANJANG, STOK AKHIR GUDANG, dan RUSAK.
+            Tempelkan hingga 3 link Google Spreadsheet. Mendukung format header
+            NAMA/TEBAL/PANJANG, UKURAN/TEBAL, maupun UKURAN/Ø/MARK beserta kolom
+            STOK AKHIR GUDANG dan RUSAK.
           </p>
         </div>
         <button

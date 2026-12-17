@@ -81,6 +81,19 @@ export function StockSearchWorkspace({
     [results]
   );
 
+  const { col1Label, col2Label, col3Label } = useMemo(() => {
+    const selectedStatus =
+      selectedDb !== 'all'
+        ? activeDbStatuses.find((s) => s.databaseId === selectedDb)
+        : null;
+    return {
+      col1Label: selectedStatus?.columnMap?.namaHeaderLabel ?? 'Nama / Ukuran',
+      col2Label: selectedStatus?.columnMap?.tebalHeaderLabel ?? 'Tebal / Ø',
+      col3Label:
+        selectedStatus?.columnMap?.panjangHeaderLabel ?? 'Panjang / Mark',
+    };
+  }, [selectedDb, activeDbStatuses]);
+
   return (
     <section className="space-y-5">
       {/* Search & Filter Focal Anchor */}
@@ -91,7 +104,7 @@ export function StockSearchWorkspace({
               htmlFor="stock-search-input"
               className="block text-xs font-semibold text-slate-700 mb-2"
             >
-              Cari Barang di Semua Spreadsheet (Nama, Tebal, atau Panjang)
+              Cari Barang di Semua Spreadsheet (Nama/Ukuran, Tebal/Ø, atau Panjang/Mark)
             </label>
             <div className="relative">
               <Search
@@ -103,7 +116,7 @@ export function StockSearchWorkspace({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ketik nama barang... contoh: kanal C75 kencana"
+                placeholder="Ketik nama atau ukuran... contoh: kanal C75 kencana, P-8 HLI"
                 autoFocus
                 className="w-full pl-10 pr-10 py-2.5 text-sm sm:text-base bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-700 focus:ring-1 focus:ring-blue-700"
               />
@@ -295,8 +308,8 @@ export function StockSearchWorkspace({
             </h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
               Kolom pencarian di atas siap digunakan setelah Anda menempelkan
-              minimal satu link spreadsheet dengan format kolom NAMA, TEBAL,
-              dan PANJANG.
+              minimal satu link spreadsheet (mendukung format NAMA/TEBAL/PANJANG,
+              UKURAN/TEBAL, maupun UKURAN/Ø/MARK).
             </p>
             <button
               type="button"
@@ -324,8 +337,8 @@ export function StockSearchWorkspace({
                 : 'Tidak ada data stok untuk filter ini'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Periksa ejaan nama barang, tebal, atau panjang, atau ubah filter
-              database di atas.
+              Periksa ejaan nama barang, ukuran, tebal, atau panjang, atau ubah
+              filter database di atas.
             </p>
             {(query.trim() || selectedDb !== 'all' || statusFilter !== 'all') && (
               <button
@@ -344,60 +357,74 @@ export function StockSearchWorkspace({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-4">Nama Barang &amp; Sumber Sheet</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Tebal</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Panjang</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">
-                    Stok Akhir Gudang
-                  </th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">
-                    Rusak
-                  </th>
-                  {hasAnyColumnKeluar && (
-                    <th className="py-3 px-4 text-right whitespace-nowrap hidden md:table-cell">
-                      Keluar / SO
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {results.map((item) => {
-                  const stockCondition =
-                    item.stokAkhir <= 0
-                      ? { label: 'Habis', cls: 'text-red-700' }
-                      : item.stokAkhir <= lowStockThreshold
-                      ? { label: 'Menipis', cls: 'text-amber-700' }
-                      : { label: 'Tersedia', cls: 'text-emerald-700' };
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="py-3 px-4">
+                        {col1Label} &amp; Sumber Sheet
+                      </th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        {col2Label}
+                      </th>
+                      <th className="py-3 px-4 whitespace-nowrap">
+                        {col3Label}
+                      </th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">
+                        Stok Akhir Gudang
+                      </th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">
+                        Rusak
+                      </th>
+                      {hasAnyColumnKeluar && (
+                        <th className="py-3 px-4 text-right whitespace-nowrap hidden md:table-cell">
+                          Keluar / SO
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {results.map((item) => {
+                      const stockCondition =
+                        item.stokAkhir <= 0
+                          ? { label: 'Habis', cls: 'text-red-700' }
+                          : item.stokAkhir <= lowStockThreshold
+                          ? { label: 'Menipis', cls: 'text-amber-700' }
+                          : { label: 'Tersedia', cls: 'text-emerald-700' };
 
-                  return (
-                    <tr
-                      key={item.id}
-                      className="hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="py-2.5 px-4 min-w-[220px]">
-                        <div className="font-semibold text-slate-900">
-                          {item.nama}
-                        </div>
-                        <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
-                          <span>{item.databaseName}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>Tab {item.sheetTitle}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono-tabular">
-                            Baris {item.rowNumber}
-                          </span>
-                        </div>
-                      </td>
+                      return (
+                        <tr
+                          key={item.id}
+                          className="hover:bg-slate-50/80 transition-colors"
+                        >
+                          <td className="py-2.5 px-4 min-w-[220px]">
+                            <div className="font-semibold text-slate-900">
+                              {item.nama}
+                            </div>
+                            <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                              <span>{item.databaseName}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>Tab {item.sheetTitle}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono-tabular">
+                                Baris {item.rowNumber}
+                              </span>
+                            </div>
+                          </td>
 
-                      <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
-                        {item.tebal || '—'}
-                      </td>
+                          <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
+                            {item.tebal ? (
+                              <span>{item.tebal}</span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
 
-                      <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
-                        {item.panjang || '—'}
-                      </td>
+                          <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
+                            {item.panjang ? (
+                              <span>{item.panjang}</span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
 
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
                         <div className="font-mono-tabular text-base font-bold text-slate-900">

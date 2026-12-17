@@ -257,7 +257,7 @@ export async function syncDatabaseSlot(
         totalRusak: 0,
         lastSyncedAt: new Date().toISOString(),
         status: 'error',
-        errorMessage: `Header kolom NAMA / TEBAL / PANJANG tidak ditemukan pada tab "${targetTab.title}".`,
+        errorMessage: `Header kolom NAMA atau UKURAN tidak ditemukan pada tab "${targetTab.title}".`,
       },
       items: [],
     };

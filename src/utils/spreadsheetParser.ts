@@ -41,7 +41,6 @@ export function extractSpreadsheetInfo(
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Match /spreadsheets/d/<ID>
   const urlMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/);
   const gidMatch = trimmed.match(/[?#&]gid=(\d+)/);
   const gid = gidMatch ? Number.parseInt(gidMatch[1], 10) : null;
@@ -53,7 +52,6 @@ export function extractSpreadsheetInfo(
     };
   }
 
-  // Allow raw spreadsheet ID if it has no spaces or slashes and is >= 15 chars
   if (/^[a-zA-Z0-9_-]{15,}$/.test(trimmed)) {
     return {
       spreadsheetId: trimmed,
@@ -123,7 +121,6 @@ export function selectTargetSheet(
     return pool[pool.length - 1];
   }
 
-  // 'auto': Match today's date first, then today's Indonesian day name, else newest/last visible tab
   const dayNum = referenceDate.getDate();
   const monthIdx = referenceDate.getMonth();
   const yearNum = referenceDate.getFullYear();
@@ -133,7 +130,6 @@ export function selectTargetSheet(
   const monthNames = INDONESIAN_MONTHS[monthIdx] ?? [];
   const todayDayName = INDONESIAN_DAYS[referenceDate.getDay()];
 
-  // 1) Exact or partial date match in tab title (e.g. "16 DES", "16/12", "2026-12-16", "16-12-2026")
   const dateMatch = pool.find((s) => {
     const upper = normalizeHeader(s.title);
     if (
@@ -153,7 +149,6 @@ export function selectTargetSheet(
   });
   if (dateMatch) return dateMatch;
 
-  // 2) Match Indonesian day name (e.g. "SELASA", "STOK SELASA", "JUM'AT")
   const dayMatch = pool.find((s) => {
     const upper = normalizeHeader(s.title).replace(/['’]/g, '');
     const re = new RegExp(`\\b${todayDayName}\\b`, 'i');
@@ -161,13 +156,11 @@ export function selectTargetSheet(
   });
   if (dayMatch) return dayMatch;
 
-  // 3) Fallback to last visible tab (warehouse sheets commonly append daily tabs to the right)
   return pool[pool.length - 1];
 }
 
 /**
  * Parses Indonesian and international stock numbers cleanly.
- * Examples: "120" -> 120, "1.250" -> 1250, "1,250" -> 1250, "-" -> 0, "45 btg" -> 45
  */
 export function parseStockNumber(raw: unknown): number {
   if (typeof raw === 'number') {
@@ -179,28 +172,22 @@ export function parseStockNumber(raw: unknown): number {
     return 0;
   }
 
-  // Strip common Indonesian unit labels at the end (btg, pcs, lbr, roll, dus, zak, m)
   let cleaned = str
     .replace(/\b(btg|batang|pcs|lbr|lembar|roll|dus|zak|unit|mtr|meter)\b/gi, '')
     .trim();
 
-  // Remove spaces inside numbers
   cleaned = cleaned.replace(/\s+/g, '');
 
-  // Keep only sign, digits, dot, comma
   const numericMatch = cleaned.match(/^-?[\d.,]+/);
   if (!numericMatch) return 0;
   const token = numericMatch[0];
 
-  // Indonesian thousands separator: e.g. 1.250 or 12.500.000
   if (/^-?\d{1,3}(\.\d{3})+$/.test(token)) {
     return Number.parseInt(token.replace(/\./g, ''), 10) || 0;
   }
-  // US thousands separator: e.g. 1,250 or 12,500,000
   if (/^-?\d{1,3}(,\d{3})+$/.test(token)) {
     return Number.parseInt(token.replace(/,/g, ''), 10) || 0;
   }
-  // Single comma decimal: e.g. 12,5
   if (/^-?\d+,\d+$/.test(token)) {
     const parsed = Number.parseFloat(token.replace(',', '.'));
     return Number.isFinite(parsed) ? parsed : 0;
@@ -210,23 +197,58 @@ export function parseStockNumber(raw: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function isNamaHeader(h: string): boolean {
+/**
+ * Supports primary item column headers across all 3 spreadsheet formats:
+ * - NAMA / NAMA BARANG / NAMA PRODUK
+ * - UKURAN / SIZE
+ */
+function isPrimaryItemHeader(h: string): boolean {
   return (
     h === 'NAMA' ||
     h === 'NAMA BARANG' ||
     h === 'NAMA PRODUK' ||
     h === 'NAMA ITEM' ||
     h === 'JENIS BARANG' ||
-    h.startsWith('NAMA ')
+    h.startsWith('NAMA ') ||
+    h === 'UKURAN' ||
+    h.startsWith('UKURAN ') ||
+    h === 'SIZE'
   );
 }
 
-function isTebalHeader(h: string): boolean {
-  return h === 'TEBAL' || h === 'KETEBALAN' || h.includes('TEBAL');
+/**
+ * Supports first spec column across formats:
+ * - TEBAL / KETEBALAN
+ * - Ø / ∅ / DIAMETER / 0 (rotated Ø in spreadsheets)
+ */
+function isSpec1Header(h: string): boolean {
+  return (
+    h === 'TEBAL' ||
+    h === 'KETEBALAN' ||
+    h.includes('TEBAL') ||
+    h === 'Ø' ||
+    h === '∅' ||
+    h === 'DIAMETER' ||
+    h === 'DIA' ||
+    h === '0'
+  );
 }
 
-function isPanjangHeader(h: string): boolean {
-  return h === 'PANJANG' || h === 'PJG' || h.includes('PANJANG');
+/**
+ * Supports second spec column across formats:
+ * - PANJANG / PJG
+ * - MARK / MERK / MEREK / BRAND
+ */
+function isSpec2Header(h: string): boolean {
+  return (
+    h === 'PANJANG' ||
+    h === 'PJG' ||
+    h.includes('PANJANG') ||
+    h === 'MARK' ||
+    h === 'MERK' ||
+    h === 'MEREK' ||
+    h === 'BRAND'
+  );
 }
 
 function isStokAkhirHeader(h: string): boolean {
@@ -293,8 +315,9 @@ function hasColumnDataBelow(
 }
 
 /**
- * Dynamically locates the header row and column positions—including shifting
- * STOK AKHIR GUDANG and RUSAK columns that move horizontally every day.
+ * Dynamically locates the header row and column positions across any of the 3
+ * spreadsheet header formats (NAMA/TEBAL/PANJANG, UKURAN/TEBAL, UKURAN/Ø/MARK)
+ * plus shifting STOK AKHIR GUDANG and RUSAK columns.
  */
 export function detectHeaderAndColumns(
   rows: string[][]
@@ -307,12 +330,19 @@ export function detectHeaderAndColumns(
     const normalizedRow = row.map(normalizeHeader);
     const normalizedNext = nextRow.map(normalizeHeader);
 
-    const namaCol = normalizedRow.findIndex(isNamaHeader);
+    const namaCol = normalizedRow.findIndex(isPrimaryItemHeader);
     if (namaCol === -1) continue;
 
-    // Confirm this is truly the table header row by checking TEBAL / PANJANG / STOK AKHIR
-    const tebalCol = normalizedRow.findIndex(isTebalHeader);
-    const panjangCol = normalizedRow.findIndex(isPanjangHeader);
+    // Look for spec columns to the right of namaCol first (or anywhere on header row)
+    const findColPreferRight = (predicate: (h: string) => boolean): number => {
+      for (let c = namaCol + 1; c < normalizedRow.length; c++) {
+        if (predicate(normalizedRow[c])) return c;
+      }
+      return normalizedRow.findIndex((h, idx) => idx !== namaCol && predicate(h));
+    };
+
+    const tebalCol = findColPreferRight(isSpec1Header);
+    const panjangCol = findColPreferRight(isSpec2Header);
     const hasStockSignal =
       normalizedRow.some(isStokAkhirHeader) ||
       normalizedNext.some(isStokAkhirHeader);
@@ -321,24 +351,20 @@ export function detectHeaderAndColumns(
       continue;
     }
 
-    // Also inspect sub-header row if merged headers split across 2 rows
     const maxCols = Math.max(normalizedRow.length, normalizedNext.length);
     const combinedHeaders: string[] = [];
     for (let c = 0; c < maxCols; c++) {
       const top = normalizedRow[c] ?? '';
       const sub = normalizedNext[c] ?? '';
-      // Prefer explicit cell text on current row, or check subheader if current row is empty/group header
       combinedHeaders.push(top || sub);
     }
 
-    // Check if nextRow actually holds subheaders (e.g. doesn't look like data with numbers in tebal/stok)
     const nextRowIsSubheader =
       normalizedRow.some(isStokAkhirHeader) === false &&
       normalizedNext.some(isStokAkhirHeader);
     const dataStartRow = nextRowIsSubheader ? r + 2 : r + 1;
     const headerScan = nextRowIsSubheader ? combinedHeaders : normalizedRow;
 
-    // Collect all candidate indices for shifting columns
     const stokCandidates: number[] = [];
     const rusakCandidates: number[] = [];
     const keluarCandidates: number[] = [];
@@ -352,7 +378,6 @@ export function detectHeaderAndColumns(
       if (isSoHeader(h)) soCandidates.push(c);
     }
 
-    // Pick the rightmost active column (handles daily appended blocks AND shifted single columns)
     const pickRightmostActive = (candidates: number[]): number | null => {
       if (candidates.length === 0) return null;
       for (let i = candidates.length - 1; i >= 0; i--) {
@@ -365,7 +390,6 @@ export function detectHeaderAndColumns(
 
     const stokAkhirCol = pickRightmostActive(stokCandidates);
 
-    // For RUSAK: prefer the rightmost active column, or if multiple exist, the one closest to the active stokAkhirCol
     let rusakCol: number | null = pickRightmostActive(rusakCandidates);
     if (stokAkhirCol !== null && rusakCandidates.length > 1) {
       const nearby = rusakCandidates.find(
@@ -379,7 +403,6 @@ export function detectHeaderAndColumns(
     const totalKeluarCol = pickRightmostActive(keluarCandidates);
     const soCol = pickRightmostActive(soCandidates);
 
-    // Extract any banner text above the header row (like "SELASA" or date)
     const bannerParts: string[] = [];
     for (let br = 0; br < r; br++) {
       const line = (rows[br] ?? [])
@@ -388,6 +411,14 @@ export function detectHeaderAndColumns(
         .join(' · ');
       if (line) bannerParts.push(line);
     }
+
+    const namaHeaderLabel = normalizeText(row[namaCol]).toUpperCase() || 'NAMA';
+    const rawTebalLabel =
+      tebalCol !== -1 ? normalizeText(row[tebalCol]).toUpperCase() : null;
+    const tebalHeaderLabel =
+      rawTebalLabel === '0' ? 'Ø' : rawTebalLabel;
+    const panjangHeaderLabel =
+      panjangCol !== -1 ? normalizeText(row[panjangCol]).toUpperCase() : null;
 
     return {
       headerRowNumber: r + 1,
@@ -399,6 +430,9 @@ export function detectHeaderAndColumns(
       rusakCol,
       totalKeluarCol,
       soCol,
+      namaHeaderLabel,
+      tebalHeaderLabel,
+      panjangHeaderLabel,
       namaColLetter: colIndexToLetter(namaCol),
       tebalColLetter: tebalCol !== -1 ? colIndexToLetter(tebalCol) : null,
       panjangColLetter: panjangCol !== -1 ? colIndexToLetter(panjangCol) : null,
@@ -437,7 +471,6 @@ export function parseSheetGrid(
   const items: StockItem[] = [];
   let lastNama = '';
 
-  // Check if row right after header is a subheader row
   const nextRow = (rows[columnMap.headerRowNumber] ?? []).map(normalizeHeader);
   const startIndex = nextRow.some(isStokAkhirHeader)
     ? columnMap.headerRowNumber + 1
@@ -468,23 +501,19 @@ export function parseSheetGrid(
     const soRaw =
       columnMap.soCol !== null ? normalizeText(row[columnMap.soCol]) : '';
 
-    // Skip completely empty rows
     if (!rawNama && !tebal && !panjang && !stokAkhirRaw && !rusakRaw) {
       continue;
     }
 
-    // Skip repeated header row mid-sheet
-    if (isNamaHeader(rawNama.toUpperCase())) {
+    if (isPrimaryItemHeader(rawNama.toUpperCase())) {
       continue;
     }
 
-    // Skip summary/total rows
     if (/^(TOTAL|JUMLAH|SUBTOTAL|GRAND\s*TOTAL)\b/i.test(rawNama)) {
       lastNama = '';
       continue;
     }
 
-    // Support merged NAMA cells where variant rows below only fill TEBAL/PANJANG
     let effectiveNama = rawNama;
     if (rawNama) {
       lastNama = rawNama;
@@ -513,6 +542,9 @@ export function parseSheetGrid(
       nama: effectiveNama,
       tebal,
       panjang,
+      namaLabel: columnMap.namaHeaderLabel,
+      tebalLabel: columnMap.tebalHeaderLabel,
+      panjangLabel: columnMap.panjangHeaderLabel,
       stokAkhir,
       stokAkhirRaw: stokAkhirRaw || '0',
       rusak,
@@ -535,7 +567,6 @@ function compactAlnum(str: string): string {
 
 /**
  * Searches and filters stock items across all configured databases.
- * Multi-token search matches across NAMA + TEBAL + PANJANG (e.g. "kanal C75 kencana").
  */
 export function searchStockItems(
   items: StockItem[],
@@ -594,7 +625,6 @@ export function searchStockItems(
 
     if (!allTokensMatch) continue;
 
-    // Score exact phrase or prefix matches higher
     let score = 1;
     const normNama = normalizeForMatch(item.nama);
     if (normNama === trimmedQuery) score += 100;
@@ -614,7 +644,6 @@ export function searchStockItems(
 
   const results = scored.map((s) => s.item);
 
-  // Aggregate summary
   const byDbMap = new Map<
     string,
     {

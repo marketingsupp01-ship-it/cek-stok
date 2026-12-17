@@ -59,8 +59,8 @@ export function SignedOutLanding({
                       3 Database Spreadsheet Sekaligus
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                      Format seragam NAMA, TEBAL, dan PANJANG digabung dalam
-                      satu layar pencarian instan.
+                      Mendukung 3 format header sekaligus (NAMA/TEBAL/PANJANG,
+                      UKURAN/TEBAL, dan UKURAN/Ø/MARK) dalam satu pencarian.
                     </p>
                   </div>
                 </div>

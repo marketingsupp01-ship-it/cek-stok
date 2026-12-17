@@ -43,11 +43,9 @@ test('selectTargetSheet picks today date/day tab automatically and supports over
     { sheetId: 4, title: 'TEMPLATE', index: 3, hidden: true },
   ];
 
-  // Tuesday 2026-12-15 is Tuesday (SELASA)
   const tuesday = new Date(2026, 11, 15);
   assert.equal(selectTargetSheet(tabs, 'auto', undefined, null, tuesday)?.title, 'SELASA');
 
-  // Date match takes priority over day name
   const dateTabs: SheetTabMeta[] = [
     { sheetId: 10, title: '15 DES', index: 0 },
     { sheetId: 11, title: '16 DES', index: 1 },
@@ -56,7 +54,6 @@ test('selectTargetSheet picks today date/day tab automatically and supports over
   const dec16 = new Date(2026, 11, 16);
   assert.equal(selectTargetSheet(dateTabs, 'auto', undefined, null, dec16)?.title, '16 DES');
 
-  // Fallback to last visible tab when no date/day matches
   const genericTabs: SheetTabMeta[] = [
     { sheetId: 100, title: 'STOK_LAMA', index: 0 },
     { sheetId: 101, title: 'STOK_UPDATE', index: 1 },
@@ -77,7 +74,6 @@ test('parseStockNumber handles Indonesian thousands, decimals, units, and dashes
 });
 
 test('detectHeaderAndColumns tracks shifting STOK AKHIR GUDANG and RUSAK columns dynamically', () => {
-  // Day 1 layout: columns D, E, F, G
   const day1Rows = [
     ['SENIN'],
     ['NAMA', 'TEBAL', 'PANJANG', 'KEEP 1', 'TOTAL KELUAR', 'STOK AKHIR GUDANG', 'RUSAK', 'SO'],
@@ -91,7 +87,6 @@ test('detectHeaderAndColumns tracks shifting STOK AKHIR GUDANG and RUSAK columns
   assert.equal(map1.stokAkhirColLetter, 'F');
   assert.equal(map1.rusakColLetter, 'G');
 
-  // Day 2 layout: extra ISI & KEEP columns inserted -> STOK AKHIR GUDANG shifts to H, RUSAK shifts to I
   const day2Rows = [
     ['SELASA'],
     ['NAMA', 'TEBAL', 'PANJANG', 'ISI PAGI', 'KEEP SIANG', 'KEEP SORE', 'TOTAL KELUAR', 'STOK AKHIR GUDANG', 'RUSAK', 'SO'],
@@ -102,6 +97,76 @@ test('detectHeaderAndColumns tracks shifting STOK AKHIR GUDANG and RUSAK columns
   assert.ok(map2);
   assert.equal(map2.stokAkhirColLetter, 'H');
   assert.equal(map2.rusakColLetter, 'I');
+});
+
+test('parseSheetGrid supports all 3 header formats: NAMA/TEBAL/PANJANG, UKURAN/TEBAL, and UKURAN/0/MARK', () => {
+  // Format 1: UKURAN | TEBAL
+  const sheet1 = parseSheetGrid(
+    [
+      ['UKURAN', 'TEBAL', 'KEEP', 'STOK AKHIR GUDANG', 'RUSAK'],
+      ['HOLLOW 4X4', '1.2', '5', '90', '2'],
+    ],
+    {
+      databaseId: 'db-1',
+      databaseName: 'Sheet Hollow',
+      spreadsheetId: 's1',
+      sheetTitle: 'SELASA',
+    }
+  );
+  assert.equal(sheet1.columnMap?.namaHeaderLabel, 'UKURAN');
+  assert.equal(sheet1.columnMap?.tebalHeaderLabel, 'TEBAL');
+  assert.equal(sheet1.columnMap?.panjangHeaderLabel, null);
+  assert.equal(sheet1.items.length, 1);
+  assert.equal(sheet1.items[0].nama, 'HOLLOW 4X4');
+  assert.equal(sheet1.items[0].tebal, '1.2');
+  assert.equal(sheet1.items[0].stokAkhir, 90);
+  assert.equal(sheet1.items[0].rusak, 2);
+
+  // Format 2: UKURAN | 0 (or Ø) | MARK
+  const sheet2 = parseSheetGrid(
+    [
+      ['UKURAN', '0', 'MARK', 'TOTAL KELUAR', 'STOK AKHIR GUDANG', 'RUSAK'],
+      ['P-8', '5.7', 'HLI', '12', '240', '4'],
+    ],
+    {
+      databaseId: 'db-2',
+      databaseName: 'Sheet Besi',
+      spreadsheetId: 's2',
+      sheetTitle: 'SELASA',
+    }
+  );
+  assert.equal(sheet2.columnMap?.namaHeaderLabel, 'UKURAN');
+  assert.equal(sheet2.columnMap?.tebalHeaderLabel, 'Ø');
+  assert.equal(sheet2.columnMap?.panjangHeaderLabel, 'MARK');
+  assert.equal(sheet2.items.length, 1);
+  assert.equal(sheet2.items[0].nama, 'P-8');
+  assert.equal(sheet2.items[0].tebal, '5.7');
+  assert.equal(sheet2.items[0].panjang, 'HLI');
+  assert.equal(sheet2.items[0].stokAkhir, 240);
+  assert.equal(sheet2.items[0].rusak, 4);
+
+  // Format 3: NAMA | TEBAL | PANJANG
+  const sheet3 = parseSheetGrid(
+    [
+      ['NAMA', 'TEBAL', 'PANJANG', 'STOK AKHIR GUDANG', 'RUSAK'],
+      ['KANAL C75 KENCANA', '0.75', '6M', '150', '1'],
+    ],
+    {
+      databaseId: 'db-3',
+      databaseName: 'Sheet Baja Ringan',
+      spreadsheetId: 's3',
+      sheetTitle: 'SELASA',
+    }
+  );
+  assert.equal(sheet3.columnMap?.namaHeaderLabel, 'NAMA');
+  assert.equal(sheet3.columnMap?.tebalHeaderLabel, 'TEBAL');
+  assert.equal(sheet3.columnMap?.panjangHeaderLabel, 'PANJANG');
+
+  // Searching across all 3 heterogeneous sheets
+  const combined = [...sheet1.items, ...sheet2.items, ...sheet3.items];
+  assert.equal(searchStockItems(combined, 'p-8 hli').results.length, 1);
+  assert.equal(searchStockItems(combined, 'hollow 1.2').results.length, 1);
+  assert.equal(searchStockItems(combined, 'kanal c75 kencana').results.length, 1);
 });
 
 test('parseSheetGrid picks rightmost active daily block, carries forward merged NAMA, and skips TOTAL rows', () => {
@@ -141,7 +206,6 @@ test('parseSheetGrid picks rightmost active daily block, carries forward merged 
   assert.equal(parsed.items[0].stokAkhir, 140);
   assert.equal(parsed.items[0].rusak, 2);
 
-  // Merged NAMA inherited from row above
   assert.equal(parsed.items[1].nama, 'KANAL C75 KENCANA');
   assert.equal(parsed.items[1].tebal, '0.65');
   assert.equal(parsed.items[1].stokAkhir, 95);

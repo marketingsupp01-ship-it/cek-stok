@@ -26,6 +26,9 @@ export interface DetectedColumnMap {
   rusakCol: number | null;
   totalKeluarCol: number | null;
   soCol: number | null;
+  namaHeaderLabel: string;
+  tebalHeaderLabel: string | null;
+  panjangHeaderLabel: string | null;
   namaColLetter: string;
   tebalColLetter: string | null;
   panjangColLetter: string | null;
@@ -45,6 +48,9 @@ export interface StockItem {
   nama: string;
   tebal: string;
   panjang: string;
+  namaLabel: string;
+  tebalLabel: string | null;
+  panjangLabel: string | null;
   stokAkhir: number;
   stokAkhirRaw: string;
   rusak: number;
