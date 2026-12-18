@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
+import { RefreshCw } from 'lucide-react';
 import { ColumnMapView } from './components/ColumnMapView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { SpreadsheetConfigView } from './components/SpreadsheetConfigView';
@@ -9,7 +10,9 @@ import {
   clearCachedToken,
   googleSignIn,
   initAuth,
+  isTokenExpiringSoon,
   logout,
+  renewAccessTokenOnGesture,
 } from './services/googleAuth';
 import {
   SheetsAuthExpiredError,
@@ -32,9 +35,12 @@ import type {
 export default function App() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(true);
+  const [knownEmail, setKnownEmail] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [tokenExpired, setTokenExpired] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isRenewingSession, setIsRenewingSession] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('search');
@@ -79,7 +85,9 @@ export default function App() {
             nextTabsMap[st.databaseId] = st.activeTabTitle;
             const prevTitle = prevTabsRef.current[st.databaseId];
             if (prevTitle && prevTitle !== st.activeTabTitle) {
-              switchedLabels.push(`${st.label}: ${prevTitle} → ${st.activeTabTitle}`);
+              switchedLabels.push(
+                `${st.label}: ${prevTitle} → ${st.activeTabTitle}`
+              );
             }
           }
         }
@@ -92,15 +100,16 @@ export default function App() {
 
         lastSyncEpochRef.current = Date.now();
         lastSyncDateRef.current = new Date().toDateString();
+        setTokenExpired(false);
         setStatuses(nextStatuses);
         setItems(results.flatMap((r) => r.items));
         setLastSyncedAt(new Date().toISOString());
       } catch (err) {
         if (err instanceof SheetsAuthExpiredError) {
+          // Keep workspace open & visible with existing data; pause auto-sync until renewed in 1 click
           clearCachedToken();
           setToken(null);
-          setNeedsAuth(true);
-          setAuthNotice(err.message);
+          setTokenExpired(true);
         } else {
           console.error('Sync failed:', err);
         }
@@ -111,17 +120,53 @@ export default function App() {
     []
   );
 
+  /**
+   * Ensures a valid token on an explicit user click (gesture) so expired 1-hour tokens
+   * are renewed smoothly in-place without kicking the user back to the landing screen.
+   */
+  const syncOnUserGesture = useCallback(
+    async (targetSlots: DatabaseSlotConfig[]) => {
+      let activeToken = token;
+      if (!activeToken || tokenExpired || isTokenExpiringSoon()) {
+        setIsRenewingSession(true);
+        try {
+          const renewed = await renewAccessTokenOnGesture(
+            user?.email ?? knownEmail
+          );
+          activeToken = renewed.accessToken;
+          if (renewed.user) setUser(renewed.user);
+          setToken(activeToken);
+          setTokenExpired(false);
+          setNeedsAuth(false);
+        } catch (err) {
+          console.error('Token renewal failed:', err);
+          setTokenExpired(true);
+          setIsRenewingSession(false);
+          return;
+        } finally {
+          setIsRenewingSession(false);
+        }
+      }
+      await runSync(targetSlots, activeToken);
+    },
+    [token, tokenExpired, user?.email, knownEmail, runSync]
+  );
+
   useEffect(() => {
     const unsubscribe = initAuth(
       (signedInUser, accessToken) => {
         setUser(signedInUser);
+        setKnownEmail(signedInUser.email ?? null);
         setToken(accessToken);
+        setTokenExpired(false);
         setNeedsAuth(false);
         setIsCheckingAuth(false);
       },
-      () => {
+      (rememberedEmail) => {
         setUser(null);
+        setKnownEmail(rememberedEmail);
         setToken(null);
+        setTokenExpired(false);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
       }
@@ -131,7 +176,7 @@ export default function App() {
 
   // Sync automatically once authenticated if slots are configured
   useEffect(() => {
-    if (!needsAuth && token) {
+    if (!needsAuth && token && !tokenExpired) {
       void runSync(slots, token);
     }
     // Intentionally run when auth token becomes available
@@ -140,7 +185,7 @@ export default function App() {
 
   // Auto-refresh interval + midnight date-rollover + focus/visibility detection
   useEffect(() => {
-    if (needsAuth || !token || !hasConfiguredSheets) return;
+    if (needsAuth || !token || tokenExpired || !hasConfiguredSheets) return;
 
     const intervalTimer =
       settings.autoRefreshSeconds > 0
@@ -178,20 +223,26 @@ export default function App() {
   }, [
     needsAuth,
     token,
+    tokenExpired,
     settings.autoRefreshSeconds,
     hasConfiguredSheets,
     slots,
     runSync,
   ]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (forceAccountPicker = false) => {
     setIsLoggingIn(true);
     setAuthNotice(null);
     try {
-      const result = await googleSignIn();
+      const result = await googleSignIn({
+        loginHint: forceAccountPicker ? null : knownEmail,
+        forceAccountPicker,
+      });
       if (result) {
         setToken(result.accessToken);
         setUser(result.user);
+        setKnownEmail(result.user.email ?? null);
+        setTokenExpired(false);
         setNeedsAuth(false);
       }
     } catch (err: unknown) {
@@ -217,7 +268,9 @@ export default function App() {
   const handleSignOut = async () => {
     await logout();
     setUser(null);
+    setKnownEmail(null);
     setToken(null);
+    setTokenExpired(false);
     setItems([]);
     setStatuses([]);
     setNeedsAuth(true);
@@ -231,7 +284,7 @@ export default function App() {
     setSettings(nextSettings);
     saveDatabaseSlots(nextSlots);
     saveAppSettings(nextSettings);
-    await runSync(nextSlots, token);
+    await syncOnUserGesture(nextSlots);
   };
 
   const handleChangeSlotTab = async (
@@ -250,7 +303,7 @@ export default function App() {
     );
     setSlots(nextSlots);
     saveDatabaseSlots(nextSlots);
-    await runSync(nextSlots, token);
+    await syncOnUserGesture(nextSlots);
   };
 
   if (isCheckingAuth) {
@@ -263,12 +316,13 @@ export default function App() {
     );
   }
 
-  if (needsAuth || !user || !token) {
+  if (needsAuth || !user) {
     return (
       <SignedOutLanding
-        onSignIn={handleLogin}
+        onSignIn={(forcePicker) => void handleLogin(Boolean(forcePicker))}
         isSigningIn={isLoggingIn}
         notice={authNotice}
+        knownEmail={knownEmail}
       />
     );
   }
@@ -278,13 +332,44 @@ export default function App() {
       <TopBar
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        onRefresh={() => void runSync(slots, token)}
-        isSyncing={isSyncing}
+        onRefresh={() => void syncOnUserGesture(slots)}
+        isSyncing={isSyncing || isRenewingSession}
         onSignOut={() => void handleSignOut()}
         hasConfiguredSheets={hasConfiguredSheets}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
+        {tokenExpired && (
+          <div
+            role="status"
+            className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-amber-950"
+          >
+            <span>
+              Izin baca Google Sheets (batas 1 jam dari Google) perlu
+              disegarkan agar sinkronisasi otomatis terus berjalan. Data stok
+              yang sudah dimuat tetap dapat dicari.
+            </span>
+            <button
+              type="button"
+              onClick={() => void syncOnUserGesture(slots)}
+              disabled={isRenewingSession || isSyncing}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 self-start sm:self-center"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  isRenewingSession ? 'animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {isRenewingSession
+                  ? 'Menyambungkan...'
+                  : 'Segarkan Koneksi (1 Klik)'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {activeTab === 'search' && (
           <StockSearchWorkspace
             items={items}
@@ -308,7 +393,7 @@ export default function App() {
             slots={slots}
             settings={settings}
             statuses={statuses}
-            isSyncing={isSyncing}
+            isSyncing={isSyncing || isRenewingSession}
             onSaveAndSync={handleSaveAndSync}
             onGoToSearch={() => setActiveTab('search')}
           />
@@ -317,8 +402,8 @@ export default function App() {
         {activeTab === 'columns' && (
           <ColumnMapView
             statuses={statuses}
-            onRefresh={() => void runSync(slots, token)}
-            isSyncing={isSyncing}
+            onRefresh={() => void syncOnUserGesture(slots)}
+            isSyncing={isSyncing || isRenewingSession}
             onGoToConfig={() => setActiveTab('config')}
           />
         )}

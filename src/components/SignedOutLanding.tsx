@@ -1,15 +1,17 @@
 import { ArrowRight, Columns3, FileSpreadsheet, Search } from 'lucide-react';
 
 interface SignedOutLandingProps {
-  onSignIn: () => void;
+  onSignIn: (forceAccountPicker?: boolean) => void;
   isSigningIn: boolean;
   notice: string | null;
+  knownEmail?: string | null;
 }
 
 export function SignedOutLanding({
   onSignIn,
   isSigningIn,
   notice,
+  knownEmail,
 }: SignedOutLandingProps) {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -110,10 +112,29 @@ export function SignedOutLanding({
                 </div>
               )}
 
+              {knownEmail && (
+                <div className="mb-4 px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-xs sm:text-sm text-blue-950 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Akun tersimpan:{' '}
+                    <strong className="font-semibold">{knownEmail}</strong>. Klik
+                    tombol di bawah untuk langsung menyambung ulang akses baca
+                    Google Sheets tanpa pilih akun ulang.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onSignIn(true)}
+                    disabled={isSigningIn}
+                    className="text-xs font-semibold text-blue-800 hover:underline whitespace-nowrap shrink-0"
+                  >
+                    Ganti Akun
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                 <button
                   type="button"
-                  onClick={onSignIn}
+                  onClick={() => onSignIn(false)}
                   disabled={isSigningIn}
                   className="gsi-material-button w-full sm:w-auto"
                 >
@@ -147,7 +168,11 @@ export function SignedOutLanding({
                       </svg>
                     </div>
                     <span className="gsi-material-button-contents">
-                      {isSigningIn ? 'Menghubungkan...' : 'Sign in with Google'}
+                      {isSigningIn
+                        ? 'Menghubungkan...'
+                        : knownEmail
+                        ? 'Lanjutkan dengan Google'
+                        : 'Sign in with Google'}
                     </span>
                   </div>
                 </button>
