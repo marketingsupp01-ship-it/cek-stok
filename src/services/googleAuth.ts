@@ -10,41 +10,6 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 export const SCOPES = ['https://www.googleapis.com/auth/spreadsheets.readonly'];
 
-interface GisTokenResponse {
-  access_token?: string;
-  expires_in?: number;
-  error?: string;
-  error_description?: string;
-}
-
-interface GisTokenClient {
-  requestAccessToken: (overrideConfig?: {
-    prompt?: string;
-    hint?: string;
-  }) => void;
-}
-
-interface GoogleIdentityGlobal {
-  accounts?: {
-    oauth2?: {
-      initTokenClient: (config: {
-        client_id: string;
-        scope: string;
-        hint?: string;
-        prompt?: string;
-        callback: (resp: GisTokenResponse) => void;
-        error_callback?: (err: { type?: string }) => void;
-      }) => GisTokenClient;
-    };
-  };
-}
-
-declare global {
-  interface Window {
-    google?: GoogleIdentityGlobal;
-  }
-}
-
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
@@ -122,72 +87,19 @@ export const googleSignIn = async (options?: {
 };
 
 /**
- * Attempts fast 1-click renewal via Google Identity Services (`prompt: 'none'`)
- * when called from a user click/gesture, falling back to Firebase signInWithPopup
- * without forcing the account-picker if interaction is required.
+ * Renews Google Sheets access via Firebase Auth popup (using firebaseapp.com authDomain,
+ * avoiding direct GIS JavaScript origin_mismatch errors) with login_hint pre-filled
+ * so the user does not have to re-select their account.
  */
 export const renewAccessTokenOnGesture = async (
   loginHint?: string | null
 ): Promise<{ user: User | null; accessToken: string }> => {
-  const hint = loginHint ?? auth.currentUser?.email ?? undefined;
-  const oauth2 = window.google?.accounts?.oauth2;
-  const clientId = firebaseConfig.oAuthClientId;
-
-  if (oauth2 && clientId && hint) {
-    const gisToken = await new Promise<string | null>((resolve) => {
-      let settled = false;
-      const done = (val: string | null) => {
-        if (!settled) {
-          settled = true;
-          resolve(val);
-        }
-      };
-
-      const timeoutId = window.setTimeout(() => done(null), 8000);
-
-      try {
-        const client = oauth2.initTokenClient({
-          client_id: clientId,
-          scope: SCOPES.join(' '),
-          hint,
-          prompt: 'none',
-          callback: (resp) => {
-            window.clearTimeout(timeoutId);
-            if (resp.access_token && !resp.error) {
-              const ttlMs = Math.max(
-                ((resp.expires_in ?? 3500) - 120) * 1000,
-                60_000
-              );
-              cachedAccessToken = resp.access_token;
-              tokenExpiresAt = Date.now() + ttlMs;
-              didExplicitLogout = false;
-              done(resp.access_token);
-            } else {
-              done(null);
-            }
-          },
-          error_callback: () => {
-            window.clearTimeout(timeoutId);
-            done(null);
-          },
-        });
-        client.requestAccessToken({ prompt: 'none', hint });
-      } catch {
-        window.clearTimeout(timeoutId);
-        done(null);
-      }
-    });
-
-    if (gisToken) {
-      return { user: auth.currentUser, accessToken: gisToken };
-    }
-  }
-
-  const fallback = await googleSignIn({ loginHint: hint });
-  if (!fallback) {
+  const hint = loginHint ?? auth.currentUser?.email ?? null;
+  const renewed = await googleSignIn({ loginHint: hint });
+  if (!renewed) {
     throw new Error('Gagal memperbarui izin akses Google Sheets.');
   }
-  return fallback;
+  return renewed;
 };
 
 export const isTokenExpiringSoon = (): boolean => {
