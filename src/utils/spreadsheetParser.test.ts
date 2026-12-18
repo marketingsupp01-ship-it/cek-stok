@@ -344,3 +344,59 @@ test('parseSheetGrid prioritizes STOK AKHIR GUDANG over STOK GUDANG / KEMARIN, s
   assert.equal(target.stokAkhir, -29);
 });
 
+test('parseSheetGrid carries forward merged TEBAL within merged NAMA blocks and searchStockItems matches 0.25/0.3/4m cleanly', () => {
+  const rows = [
+    ['NAMA', 'TEBAL', 'PANJANG', 'STOK AKHIR GUDANG', 'RUSAK'],
+    ['SPANDEK KENCANA', '0,25', '4 M', '22', '0'],
+    ['', '', '5 M', '72', '0'],
+    ['', '', '6 M', '67', '0'],
+    ['', '0,3', '4 M', '15', '1'],
+    ['', '', '5 M', '30', '0'],
+    ['', '', '6 M', '40', '0'],
+    ['BONDEK', '', '4 M', '12', '0'],
+  ];
+
+  const parsed = parseSheetGrid(rows, {
+    databaseId: 'db-1',
+    databaseName: 'Database Gudang 1',
+    spreadsheetId: 's1',
+    sheetTitle: '17/12/26',
+  });
+
+  assert.equal(parsed.items.length, 7);
+
+  // 0,25 merged across 4M, 5M, 6M
+  assert.equal(parsed.items[0].tebal, '0,25');
+  assert.equal(parsed.items[0].panjang, '4 M');
+  assert.equal(parsed.items[1].nama, 'SPANDEK KENCANA');
+  assert.equal(parsed.items[1].tebal, '0,25');
+  assert.equal(parsed.items[1].panjang, '5 M');
+  assert.equal(parsed.items[2].nama, 'SPANDEK KENCANA');
+  assert.equal(parsed.items[2].tebal, '0,25');
+  assert.equal(parsed.items[2].panjang, '6 M');
+
+  // 0,3 merged across 4M, 5M, 6M
+  assert.equal(parsed.items[3].tebal, '0,3');
+  assert.equal(parsed.items[4].tebal, '0,3');
+  assert.equal(parsed.items[5].tebal, '0,3');
+
+  // New item BONDEK does not inherit 0,3 from SPANDEK KENCANA
+  assert.equal(parsed.items[6].nama, 'BONDEK');
+  assert.equal(parsed.items[6].tebal, '');
+
+  // Search with dot decimal ("0.25") finds all 3 rows in ascending 4M -> 5M -> 6M order
+  const res025 = searchStockItems(parsed.items, 'spandek kencana 0.25').results;
+  assert.equal(res025.length, 3);
+  assert.deepEqual(
+    res025.map((r) => `${r.tebal}|${r.panjang}|${r.stokAkhir}`),
+    ['0,25|4 M|22', '0,25|5 M|72', '0,25|6 M|67']
+  );
+
+  // Search "0.30 4m" matches "0,3 | 4 M"
+  const res034m = searchStockItems(parsed.items, 'spandek 0.30 4m').results;
+  assert.equal(res034m.length, 1);
+  assert.equal(res034m[0].stokAkhir, 15);
+  assert.equal(res034m[0].rusak, 1);
+});
+
+

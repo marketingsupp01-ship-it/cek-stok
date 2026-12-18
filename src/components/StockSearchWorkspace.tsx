@@ -157,7 +157,7 @@ export function StockSearchWorkspace({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ketik nama atau ukuran... contoh: kanal C75 kencana, P-8 HLI"
+                placeholder="Ketik nama, tebal, atau panjang... contoh: spandek kencana 0.25 4m, kanal C75"
                 autoFocus
                 className="w-full pl-10 pr-10 py-2.5 text-sm sm:text-base bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-700 focus:ring-1 focus:ring-blue-700"
               />
@@ -572,7 +572,7 @@ export function StockSearchWorkspace({
                             </div>
                           </td>
 
-                          <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-4 font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
                             {item.tebal ? (
                               <span>{item.tebal}</span>
                             ) : (
@@ -580,7 +580,7 @@ export function StockSearchWorkspace({
                             )}
                           </td>
 
-                          <td className="py-2.5 px-4 font-mono-tabular text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-4 font-mono-tabular font-semibold text-slate-900 whitespace-nowrap">
                             {item.panjang ? (
                               <span>{item.panjang}</span>
                             ) : (

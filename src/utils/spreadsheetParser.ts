@@ -658,6 +658,7 @@ export function parseSheetGrid(
 
   const items: StockItem[] = [];
   let lastNama = '';
+  let lastTebal = '';
 
   const headerRow = (rows[columnMap.headerRowNumber - 1] ?? []).map(normalizeHeader);
   const nextRow = (rows[columnMap.headerRowNumber] ?? []).map(normalizeHeader);
@@ -673,7 +674,7 @@ export function parseSheetGrid(
   for (let r = startIndex; r < rows.length; r++) {
     const row = rows[r] ?? [];
     const rawNama = normalizeText(row[columnMap.namaCol]);
-    const tebal =
+    const rawTebal =
       columnMap.tebalCol !== null ? normalizeText(row[columnMap.tebalCol]) : '';
     const panjang =
       columnMap.panjangCol !== null
@@ -695,7 +696,7 @@ export function parseSheetGrid(
     const soRaw =
       columnMap.soCol !== null ? normalizeText(row[columnMap.soCol]) : '';
 
-    if (!rawNama && !tebal && !panjang && !stokAkhirRaw && !rusakRaw) {
+    if (!rawNama && !rawTebal && !panjang && !stokAkhirRaw && !rusakRaw) {
       continue;
     }
 
@@ -705,17 +706,29 @@ export function parseSheetGrid(
 
     if (/^(TOTAL|JUMLAH|SUBTOTAL|GRAND\s*TOTAL)\b/i.test(rawNama)) {
       lastNama = '';
+      lastTebal = '';
       continue;
     }
 
     let effectiveNama = rawNama;
     if (rawNama) {
       lastNama = rawNama;
-    } else if (lastNama && (tebal !== '' || panjang !== '')) {
+      lastTebal = rawTebal;
+    } else if (lastNama && (rawTebal !== '' || panjang !== '')) {
       effectiveNama = lastNama;
+      if (rawTebal !== '') {
+        lastTebal = rawTebal;
+      }
     } else {
       continue;
     }
+
+    const tebal =
+      rawTebal !== ''
+        ? rawTebal
+        : rawNama === '' && panjang !== ''
+        ? lastTebal
+        : '';
 
     const stokAkhir = parseStockNumber(stokAkhirRaw);
     const rusak = parseStockNumber(rusakRaw);
@@ -752,11 +765,23 @@ export function parseSheetGrid(
 }
 
 function normalizeForMatch(str: string): string {
-  return str.toLowerCase().replace(/\s+/g, ' ').trim();
+  return str
+    .toLowerCase()
+    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function compactAlnum(str: string): string {
-  return str.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return normalizeForMatch(str).replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeNumericToken(token: string): string {
+  if (/^\d+\.\d+$/.test(token)) {
+    const num = Number.parseFloat(token);
+    if (Number.isFinite(num)) return String(num);
+  }
+  return token;
 }
 
 /**
@@ -782,9 +807,10 @@ export function searchStockItems(
   const tokens = trimmedQuery ? trimmedQuery.split(' ').filter(Boolean) : [];
   const compactQuery = compactAlnum(trimmedQuery);
 
-  const scored: Array<{ item: StockItem; score: number }> = [];
+  const scored: Array<{ item: StockItem; score: number; index: number }> = [];
 
-  for (const item of items) {
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
     if (dbFilter !== 'all' && item.databaseId !== dbFilter) {
       continue;
     }
@@ -800,39 +826,49 @@ export function searchStockItems(
     if (statusFilter === 'damaged' && item.rusak <= 0) continue;
 
     if (tokens.length === 0) {
-      scored.push({ item, score: 0 });
+      scored.push({ item, score: 0, index: i });
       continue;
     }
 
     const haystack = normalizeForMatch(
       `${item.nama} ${item.tebal} ${item.panjang} ${item.databaseName}`
     );
+    const haystackWords = haystack
+      .split(' ')
+      .filter(Boolean)
+      .map(normalizeNumericToken);
     const compactHaystack = compactAlnum(
       `${item.nama}${item.tebal}${item.panjang}`
     );
 
+    let exactTokenBonus = 0;
     const allTokensMatch = tokens.every((token) => {
-      if (haystack.includes(token)) return true;
-      const compactToken = compactAlnum(token);
+      const normToken = normalizeNumericToken(token);
+      if (haystackWords.includes(normToken)) {
+        exactTokenBonus += 10;
+        return true;
+      }
+      if (haystack.includes(token) || haystack.includes(normToken)) return true;
+      const compactToken = compactAlnum(normToken);
       return compactToken.length > 0 && compactHaystack.includes(compactToken);
     });
 
     if (!allTokensMatch) continue;
 
-    let score = 1;
+    let score = 1 + exactTokenBonus;
     const normNama = normalizeForMatch(item.nama);
     if (normNama === trimmedQuery) score += 100;
     else if (normNama.startsWith(trimmedQuery)) score += 50;
     else if (normNama.includes(trimmedQuery)) score += 25;
     if (compactQuery && compactHaystack.includes(compactQuery)) score += 15;
 
-    scored.push({ item, score });
+    scored.push({ item, score, index: i });
   }
 
   if (tokens.length > 0) {
     scored.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      return b.item.stokAkhir - a.item.stokAkhir;
+      return a.index - b.index;
     });
   }
 
