@@ -139,13 +139,13 @@ export function StockSearchWorkspace({
     <section className="space-y-5">
       {/* Search & Filter Focal Anchor */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex-1">
+        <div className="flex flex-col gap-3.5">
+          <div className="w-full">
             <label
               htmlFor="stock-search-input"
               className="block text-xs font-semibold text-slate-700 mb-2"
             >
-              Cari Barang di Semua Spreadsheet (Nama/Ukuran, Tebal/Ø, atau Panjang/Mark)
+              Cari Barang di Semua Database (Nama/Ukuran, Tebal/Ø, atau Panjang/Mark)
             </label>
             <div className="relative">
               <Search
@@ -154,10 +154,10 @@ export function StockSearchWorkspace({
               />
               <input
                 id="stock-search-input"
-                type="search"
+                type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ketik nama, tebal, atau panjang... contoh: spandek kencana 0.25 4m, kanal C75"
+                placeholder="Ketik nama, tebal, atau panjang... contoh: spandek kencana 0.25 4m, kanal C75, P 6 SNI"
                 autoFocus
                 className="w-full pl-10 pr-10 py-2.5 text-sm sm:text-base bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-700 focus:ring-1 focus:ring-blue-700"
               />
@@ -174,7 +174,7 @@ export function StockSearchWorkspace({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 lg:pt-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             {/* Database Segmented Filter */}
             <div
               role="group"
@@ -197,7 +197,7 @@ export function StockSearchWorkspace({
                   key={db.databaseId}
                   type="button"
                   onClick={() => setSelectedDb(db.databaseId)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 max-w-[140px] truncate ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     selectedDb === db.databaseId
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -215,7 +215,7 @@ export function StockSearchWorkspace({
               onChange={(e) =>
                 setStatusFilter(e.target.value as StockStatusFilter)
               }
-              className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:border-blue-700"
+              className="px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:border-blue-700 shrink-0 self-start sm:self-auto"
             >
               <option value="all">Semua Kondisi</option>
               <option value="available">Stok Tersedia (&gt; 0)</option>
@@ -239,11 +239,23 @@ export function StockSearchWorkspace({
 
           <div>
             <div className="text-xs font-medium text-slate-500">
-              Total Stok Akhir Gudang
+              Stok Akhir Layak Pakai (Real)
             </div>
-            <div className="mt-1 font-mono-tabular text-2xl font-bold text-emerald-700">
-              {summary.totalStokAkhir.toLocaleString('id-ID')}
+            <div
+              className={`mt-1 font-mono-tabular text-2xl font-bold ${
+                summary.totalStokLayak < 0
+                  ? 'text-red-700'
+                  : 'text-emerald-700'
+              }`}
+            >
+              {summary.totalStokLayak.toLocaleString('id-ID')}
             </div>
+            {summary.totalRusak > 0 && (
+              <div className="mt-1 text-[11px] text-slate-500 font-mono-tabular">
+                Asal {summary.totalStokAkhir.toLocaleString('id-ID')} −{' '}
+                {summary.totalRusak.toLocaleString('id-ID')} rusak
+              </div>
+            )}
           </div>
 
           <div>
@@ -319,40 +331,52 @@ export function StockSearchWorkspace({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor={`tab-select-${db.databaseId}`}
-                      className="text-[11px] text-slate-500 shrink-0"
-                    >
-                      Tab:
-                    </label>
-                    <select
-                      id={`tab-select-${db.databaseId}`}
-                      aria-label={`Pilih tab sheet untuk ${db.label}`}
-                      value={selectValue}
-                      disabled={isSyncing || visibleTabs.length === 0}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === '__auto__') {
-                          onChangeSlotTab(db.databaseId, 'auto');
-                        } else {
-                          onChangeSlotTab(db.databaseId, 'manual', val);
-                        }
-                      }}
-                      className="flex-1 min-w-0 px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-blue-700 disabled:opacity-60"
-                    >
-                      <option value="__auto__">
-                        {db.activeTabTitle
-                          ? `Otomatis (${db.activeTabTitle})`
-                          : 'Otomatis (Tab Terbaru)'}
-                      </option>
-                      {visibleTabs.map((tab) => (
-                        <option key={tab.sheetId} value={tab.title}>
-                          {tab.title}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span>
+                      {db.sourceType === 'live' ? 'Link Live' : 'Data Bawaan'}
+                      {db.activeTabTitle ? ` · ${db.activeTabTitle}` : ''}
+                    </span>
+                    <span className="font-mono-tabular text-slate-700 font-medium">
+                      {db.itemCount.toLocaleString('id-ID')} item
+                    </span>
                   </div>
+
+                  {db.sourceType === 'live' && visibleTabs.length > 1 && (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <label
+                        htmlFor={`tab-select-${db.databaseId}`}
+                        className="text-[11px] text-slate-500 shrink-0"
+                      >
+                        Tab:
+                      </label>
+                      <select
+                        id={`tab-select-${db.databaseId}`}
+                        aria-label={`Pilih tab sheet untuk ${db.label}`}
+                        value={selectValue}
+                        disabled={isSyncing}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__auto__') {
+                            onChangeSlotTab(db.databaseId, 'auto');
+                          } else {
+                            onChangeSlotTab(db.databaseId, 'manual', val);
+                          }
+                        }}
+                        className="flex-1 min-w-0 px-2 py-1 text-xs font-medium bg-white border border-slate-300 rounded text-slate-800 focus:outline-none focus:border-blue-700 disabled:opacity-60"
+                      >
+                        <option value="__auto__">
+                          {db.activeTabTitle
+                            ? `Otomatis (${db.activeTabTitle})`
+                            : 'Otomatis (Tab Terbaru)'}
+                        </option>
+                        {visibleTabs.map((tab) => (
+                          <option key={tab.sheetId} value={tab.title}>
+                            {tab.title}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -388,7 +412,7 @@ export function StockSearchWorkspace({
                   {db.databaseName}:
                 </span>
                 <span className="font-mono-tabular text-emerald-700 font-semibold">
-                  Stok {db.stokAkhir.toLocaleString('id-ID')}
+                  Layak {db.stokLayak.toLocaleString('id-ID')}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
@@ -526,7 +550,7 @@ export function StockSearchWorkspace({
                         {col3Label}
                       </th>
                       <th className="py-3 px-4 text-right whitespace-nowrap">
-                        Stok Akhir Gudang
+                        Stok Layak Pakai
                       </th>
                       <th className="py-3 px-4 text-right whitespace-nowrap">
                         Rusak
@@ -541,11 +565,11 @@ export function StockSearchWorkspace({
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {results.map((item) => {
                       const stockCondition =
-                        item.stokAkhir <= 0
+                        item.stokLayak <= 0
                           ? { label: 'Habis', cls: 'text-red-700' }
-                          : item.stokAkhir <= lowStockThreshold
+                          : item.stokLayak <= lowStockThreshold
                           ? { label: 'Menipis', cls: 'text-amber-700' }
-                          : { label: 'Tersedia', cls: 'text-emerald-700' };
+                          : { label: 'Layak Pakai', cls: 'text-emerald-700' };
 
                       const dbColLetter =
                         statusByDbId.get(item.databaseId)?.columnMap
@@ -589,13 +613,21 @@ export function StockSearchWorkspace({
                           </td>
 
                       <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        <div className="font-mono-tabular text-base font-bold text-slate-900">
-                          {item.stokAkhir.toLocaleString('id-ID')}
+                        <div
+                          className={`font-mono-tabular text-base font-bold ${
+                            item.stokLayak < 0
+                              ? 'text-red-700'
+                              : 'text-slate-900'
+                          }`}
+                        >
+                          {item.stokLayak.toLocaleString('id-ID')}
                         </div>
                         <div
                           className={`text-[11px] font-semibold ${stockCondition.cls}`}
                         >
-                          {stockCondition.label}
+                          {item.rusak > 0
+                            ? `${stockCondition.label} (${item.stokAkhir.toLocaleString('id-ID')} − ${item.rusak.toLocaleString('id-ID')})`
+                            : stockCondition.label}
                         </div>
                       </td>
 

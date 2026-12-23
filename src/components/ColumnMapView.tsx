@@ -109,7 +109,9 @@ export function ColumnMapView({
                     <span className="inline-flex items-center gap-1.5 text-emerald-700">
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       <span>
-                        Terdeteksi · {st.itemCount.toLocaleString('id-ID')} baris
+                        {st.sourceType === 'live' ? 'Link Live' : 'Data Bawaan'} ·{' '}
+                        {st.itemCount.toLocaleString('id-ID')} baris · Layak{' '}
+                        {st.totalStokLayak.toLocaleString('id-ID')}
                       </span>
                     </span>
                   ) : st.status === 'error' ? (

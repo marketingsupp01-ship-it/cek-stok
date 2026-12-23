@@ -51,10 +51,11 @@ export interface StockItem {
   namaLabel: string;
   tebalLabel: string | null;
   panjangLabel: string | null;
-  stokAkhir: number;
+  stokAkhir: number; // Original STOK AKHIR GUDANG from sheet
   stokAkhirRaw: string;
   rusak: number;
   rusakRaw: string;
+  stokLayak: number; // Real usable stock: stokAkhir - rusak
   totalKeluar: number | null;
   so: number | null;
 }
@@ -70,7 +71,9 @@ export interface DatabaseSyncStatus {
   itemCount: number;
   totalStokAkhir: number;
   totalRusak: number;
+  totalStokLayak: number;
   lastSyncedAt: string | null;
+  sourceType?: 'embedded' | 'live';
   status: 'idle' | 'loading' | 'success' | 'error' | 'unconfigured' | 'disabled';
   errorMessage: string | null;
 }
@@ -81,11 +84,13 @@ export interface SearchSummary {
   totalItems: number;
   totalStokAkhir: number;
   totalRusak: number;
+  totalStokLayak: number;
   byDatabase: Array<{
     databaseId: string;
     databaseName: string;
     itemCount: number;
     stokAkhir: number;
     rusak: number;
+    stokLayak: number;
   }>;
 }

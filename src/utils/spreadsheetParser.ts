@@ -87,6 +87,89 @@ function normalizeHeader(value: unknown): string {
 }
 
 /**
+ * Parses an RFC-4180 CSV string into a 2D array of cell strings.
+ * Correctly handles quoted commas (e.g. "0,25"), escaped quotes (e.g. "1 1/4"""),
+ * CRLF/LF line endings, and UTF-8 BOM.
+ */
+export function parseCsvGrid(csvText: string): string[][] {
+  const input = csvText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (input[i + 1] === '\n') i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  // Drop trailing completely empty rows
+  while (
+    rows.length > 0 &&
+    rows[rows.length - 1].every((cell) => cell.trim() === '')
+  ) {
+    rows.pop();
+  }
+
+  return rows;
+}
+
+/**
+ * Detects a readable Indonesian day/date label from top banner rows of a CSV sheet
+ * (e.g. "f,SELASA" -> "SELASA", ",KAMIS" -> "KAMIS", ",17/12/26" -> "17/12/26").
+ */
+export function detectSheetDayTitle(rows: string[][], fallback = 'Sheet Utama'): string {
+  const scanRows = Math.min(rows.length, 3);
+  for (let r = 0; r < scanRows; r++) {
+    const cells = (rows[r] ?? []).map(normalizeText).filter(Boolean);
+    for (const cell of cells) {
+      const upper = cell.toUpperCase();
+      if (INDONESIAN_DAYS.includes(upper)) return upper;
+      if (parseTabDateKey(cell) !== null) return cell;
+    }
+  }
+  return fallback;
+}
+
+/**
  * Parses a date key (YYYYMMDD integer) from common spreadsheet tab names:
  * - "17/12/26", "17-12-26", "17.12.26"
  * - "17/12/2026", "2026-12-17"
@@ -732,6 +815,7 @@ export function parseSheetGrid(
 
     const stokAkhir = parseStockNumber(stokAkhirRaw);
     const rusak = parseStockNumber(rusakRaw);
+    const stokLayak = stokAkhir - rusak;
     const totalKeluar =
       columnMap.totalKeluarCol !== null && totalKeluarRaw !== ''
         ? parseStockNumber(totalKeluarRaw)
@@ -756,6 +840,7 @@ export function parseSheetGrid(
       stokAkhirRaw: stokAkhirRaw || '0',
       rusak,
       rusakRaw: rusakRaw || '0',
+      stokLayak,
       totalKeluar,
       so,
     });
@@ -815,14 +900,14 @@ export function searchStockItems(
       continue;
     }
 
-    if (statusFilter === 'available' && item.stokAkhir <= 0) continue;
+    if (statusFilter === 'available' && item.stokLayak <= 0) continue;
     if (
       statusFilter === 'low' &&
-      (item.stokAkhir <= 0 || item.stokAkhir > lowThreshold)
+      (item.stokLayak <= 0 || item.stokLayak > lowThreshold)
     ) {
       continue;
     }
-    if (statusFilter === 'empty' && item.stokAkhir > 0) continue;
+    if (statusFilter === 'empty' && item.stokLayak > 0) continue;
     if (statusFilter === 'damaged' && item.rusak <= 0) continue;
 
     if (tokens.length === 0) {
@@ -882,20 +967,24 @@ export function searchStockItems(
       itemCount: number;
       stokAkhir: number;
       rusak: number;
+      stokLayak: number;
     }
   >();
 
   let totalStokAkhir = 0;
   let totalRusak = 0;
+  let totalStokLayak = 0;
 
   for (const item of results) {
     totalStokAkhir += item.stokAkhir;
     totalRusak += item.rusak;
+    totalStokLayak += item.stokLayak;
     const existing = byDbMap.get(item.databaseId);
     if (existing) {
       existing.itemCount += 1;
       existing.stokAkhir += item.stokAkhir;
       existing.rusak += item.rusak;
+      existing.stokLayak += item.stokLayak;
     } else {
       byDbMap.set(item.databaseId, {
         databaseId: item.databaseId,
@@ -903,6 +992,7 @@ export function searchStockItems(
         itemCount: 1,
         stokAkhir: item.stokAkhir,
         rusak: item.rusak,
+        stokLayak: item.stokLayak,
       });
     }
   }
@@ -913,6 +1003,7 @@ export function searchStockItems(
       totalItems: results.length,
       totalStokAkhir,
       totalRusak,
+      totalStokLayak,
       byDatabase: Array.from(byDbMap.values()),
     },
   };

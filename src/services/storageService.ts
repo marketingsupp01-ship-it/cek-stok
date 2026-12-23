@@ -1,6 +1,7 @@
+import { EMBEDDED_DATABASES } from '../data/embeddedSheets';
 import type { DatabaseSlotConfig } from '../types/inventory';
 
-const SLOTS_STORAGE_KEY = 'cekstok_gudang_slots_v1';
+const SLOTS_STORAGE_KEY = 'cekstok_gudang_slots_v2';
 const SETTINGS_STORAGE_KEY = 'cekstok_gudang_settings_v1';
 
 export interface AppSettings {
@@ -11,21 +12,21 @@ export interface AppSettings {
 export const DEFAULT_SLOTS: DatabaseSlotConfig[] = [
   {
     id: 'db-1',
-    label: 'Database Gudang 1',
+    label: EMBEDDED_DATABASES['db-1'].defaultLabel,
     urlOrId: '',
     enabled: true,
     tabMode: 'auto',
   },
   {
     id: 'db-2',
-    label: 'Database Gudang 2',
+    label: EMBEDDED_DATABASES['db-2'].defaultLabel,
     urlOrId: '',
     enabled: true,
     tabMode: 'auto',
   },
   {
     id: 'db-3',
-    label: 'Database Gudang 3',
+    label: EMBEDDED_DATABASES['db-3'].defaultLabel,
     urlOrId: '',
     enabled: true,
     tabMode: 'auto',
@@ -47,6 +48,10 @@ export function loadDatabaseSlots(): DatabaseSlotConfig[] {
       ...DEFAULT_SLOTS[idx],
       ...slot,
       id: DEFAULT_SLOTS[idx].id,
+      label:
+        typeof slot?.label === 'string' && slot.label.trim()
+          ? slot.label
+          : DEFAULT_SLOTS[idx].label,
     }));
   } catch {
     return DEFAULT_SLOTS;

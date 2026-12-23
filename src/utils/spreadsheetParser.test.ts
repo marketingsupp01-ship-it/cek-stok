@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   colIndexToLetter,
   detectHeaderAndColumns,
+  detectSheetDayTitle,
   extractSpreadsheetInfo,
+  parseCsvGrid,
   parseSheetGrid,
   parseStockNumber,
   parseTabDateKey,
@@ -397,6 +400,100 @@ test('parseSheetGrid carries forward merged TEBAL within merged NAMA blocks and 
   assert.equal(res034m.length, 1);
   assert.equal(res034m[0].stokAkhir, 15);
   assert.equal(res034m[0].rusak, 1);
+  assert.equal(res034m[0].stokLayak, 14);
 });
+
+test('parseCsvGrid, detectSheetDayTitle, and real 3 uploaded CSV files compute real usable stock (stokAkhir - rusak)', () => {
+  // RFC-4180 quotes and escaped double quotes
+  const sampleGrid = parseCsvGrid(
+    'f,SELASA\r\n,PIPA,,"1 1/4""",10,1\r\n,SPANDEK,"0,25",4 M,73,1\r\n'
+  );
+  assert.equal(detectSheetDayTitle(sampleGrid), 'SELASA');
+  assert.equal(sampleGrid[1][3], '1 1/4"');
+  assert.equal(sampleGrid[2][2], '0,25');
+
+  const db1Csv = fs.readFileSync('src/data/db1_spandek_kanal.csv', 'utf8');
+  const db2Csv = fs.readFileSync('src/data/db2_hollow_siku.csv', 'utf8');
+  const db3Csv = fs.readFileSync('src/data/db3_besi_paku.csv', 'utf8');
+
+  const rows1 = parseCsvGrid(db1Csv);
+  const rows2 = parseCsvGrid(db2Csv);
+  const rows3 = parseCsvGrid(db3Csv);
+
+  assert.equal(detectSheetDayTitle(rows1), 'SELASA');
+  assert.equal(detectSheetDayTitle(rows2), 'KAMIS');
+  assert.equal(detectSheetDayTitle(rows3), 'JUMAT');
+
+  const p1 = parseSheetGrid(rows1, {
+    databaseId: 'db-1',
+    databaseName: 'Spandek, Kanal & Galvalum',
+    spreadsheetId: 'embedded-db-1',
+    sheetTitle: 'SELASA',
+  });
+  const p2 = parseSheetGrid(rows2, {
+    databaseId: 'db-2',
+    databaseName: 'Hollow Galvanis, Siku & Plat',
+    spreadsheetId: 'embedded-db-2',
+    sheetTitle: 'KAMIS',
+  });
+  const p3 = parseSheetGrid(rows3, {
+    databaseId: 'db-3',
+    databaseName: 'Besi, Paku, Drawing & Bendrat',
+    spreadsheetId: 'embedded-db-3',
+    sheetTitle: 'JUMAT',
+  });
+
+  assert.ok(p1.items.length > 50);
+  assert.ok(p2.items.length >= 18);
+  assert.ok(p3.items.length >= 18);
+
+  // Verify Spandek Kencana 0,25 4M: Stok Akhir 73, Rusak 1 -> Stok Layak 72
+  const spandek0254m = p1.items.find(
+    (i) => i.nama === 'SPANDEK KENCANA' && i.tebal === '0,25' && i.panjang === '4 M'
+  );
+  assert.ok(spandek0254m);
+  assert.equal(spandek0254m.stokAkhir, 73);
+  assert.equal(spandek0254m.rusak, 1);
+  assert.equal(spandek0254m.stokLayak, 72);
+
+  // Verify merged TEBAL carried forward on 5M (89 - 1 = 88) and 6M (303 - 1 = 302)
+  const spandek0255m = p1.items.find(
+    (i) => i.nama === 'SPANDEK KENCANA' && i.tebal === '0,25' && i.panjang === '5 M'
+  );
+  assert.ok(spandek0255m);
+  assert.equal(spandek0255m.stokLayak, 88);
+
+  // Verify Pipa C Potta 2" preserves negative stok (-2 - 0 = -2)
+  const pipaNeg = p1.items.find(
+    (i) => i.nama === 'PIPA C POTTA' && i.panjang === '2"'
+  );
+  assert.ok(pipaNeg);
+  assert.equal(pipaNeg.stokAkhir, -2);
+  assert.equal(pipaNeg.stokLayak, -2);
+
+  // Verify Hollow 4 X 4 B 1 MM (no RUSAK col -> rusak 0, stokLayak 33)
+  const hollow44 = p2.items.find(
+    (i) => i.nama === '4 X 4 B' && i.tebal === '1 MM'
+  );
+  assert.ok(hollow44);
+  assert.equal(hollow44.stokLayak, 33);
+  assert.equal(hollow44.rusak, 0);
+
+  // Verify Besi P 6 Ø 5,7 SNI (merged UKURAN -> stokLayak 1142)
+  assert.equal(p3.columnMap?.tebalHeaderLabel, 'Ø');
+  const p6Sni = p3.items.find(
+    (i) => i.nama === 'P 6' && i.tebal === '5,7' && i.panjang === 'SNI'
+  );
+  assert.ok(p6Sni);
+  assert.equal(p6Sni.stokLayak, 1142);
+
+  // Verify summary aggregates stokLayak = stokAkhir - rusak
+  const allItems = [...p1.items, ...p2.items, ...p3.items];
+  const { summary } = searchStockItems(allItems, 'spandek kencana 0.25');
+  assert.equal(summary.totalStokAkhir, 73 + 89 + 303);
+  assert.equal(summary.totalRusak, 3);
+  assert.equal(summary.totalStokLayak, 72 + 88 + 302);
+});
+
 
 

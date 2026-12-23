@@ -7,8 +7,6 @@ interface TopBarProps {
   onSelectTab: (tab: WorkspaceTab) => void;
   onRefresh: () => void;
   isSyncing: boolean;
-  onSignOut: () => void;
-  hasConfiguredSheets: boolean;
 }
 
 export function TopBar({
@@ -16,8 +14,6 @@ export function TopBar({
   onSelectTab,
   onRefresh,
   isSyncing,
-  onSignOut,
-  hasConfiguredSheets,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
@@ -56,7 +52,7 @@ export function TopBar({
                 : 'border-transparent text-slate-600 hover:text-slate-900'
             }`}
           >
-            3 Link Spreadsheet
+            3 Database
           </button>
           <button
             type="button"
@@ -69,13 +65,6 @@ export function TopBar({
           >
             Peta Kolom
           </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="hidden md:inline-flex py-1.5 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 border-transparent text-slate-500 hover:text-slate-900 transition-colors focus-visible:outline-2 focus-visible:outline-blue-700"
-          >
-            Keluar Akun
-          </button>
         </nav>
 
         {/* Zone 3: 1 primary action */}
@@ -83,7 +72,7 @@ export function TopBar({
           <button
             type="button"
             onClick={onRefresh}
-            disabled={isSyncing || !hasConfiguredSheets}
+            disabled={isSyncing}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-blue-700 focus-visible:outline-offset-2"
           >
             <RefreshCw
