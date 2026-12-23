@@ -153,20 +153,190 @@ export function parseCsvGrid(csvText: string): string[][] {
 }
 
 /**
- * Detects a readable Indonesian day/date label from top banner rows of a CSV sheet
- * (e.g. "f,SELASA" -> "SELASA", ",KAMIS" -> "KAMIS", ",17/12/26" -> "17/12/26").
+ * Returns a Date whose local Y/M/D fields represent the current date in Indonesia (WIB / Asia/Jakarta).
+ * Ensures date-tab matching works accurately (e.g. 23/12/2026) regardless of the device/browser timezone.
  */
-export function detectSheetDayTitle(rows: string[][], fallback = 'Sheet Utama'): string {
-  const scanRows = Math.min(rows.length, 3);
-  for (let r = 0; r < scanRows; r++) {
-    const cells = (rows[r] ?? []).map(normalizeText).filter(Boolean);
-    for (const cell of cells) {
-      const upper = cell.toUpperCase();
-      if (INDONESIAN_DAYS.includes(upper)) return upper;
-      if (parseTabDateKey(cell) !== null) return cell;
+export function getIndonesiaDate(baseDate: Date = new Date()): Date {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(baseDate);
+    const year = Number.parseInt(parts.find((p) => p.type === 'year')?.value ?? '', 10);
+    const month = Number.parseInt(parts.find((p) => p.type === 'month')?.value ?? '', 10);
+    const day = Number.parseInt(parts.find((p) => p.type === 'day')?.value ?? '', 10);
+    if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+      return new Date(year, month - 1, day);
+    }
+  } catch {
+    // Fallback to local date if Intl timeZone is unavailable
+  }
+  return new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+}
+
+/**
+ * Formats a Date as Indonesian DD/MM/YYYY (e.g. "23/12/2026").
+ */
+export function formatDmyDate(date: Date): string {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(date.getFullYear());
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
+ * Returns a stable YYYY-MM-DD key representing the current date in Indonesia (WIB / Asia/Jakarta).
+ */
+export function getIndonesiaDateKey(baseDate: Date = new Date()): string {
+  const d = getIndonesiaDate(baseDate);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/**
+ * Generates common Indonesian Google Sheet tab names for a given date
+ * (e.g. 23/12/26, 23/12/2026, 23-12-26, 23.12.26, 23/12, 23 DES 26, 23 DES).
+ */
+export function buildDateTabCandidates(date: Date): string[] {
+  const day = date.getDate();
+  const month = date.getMonth() + 1;
+  const yearFull = String(date.getFullYear());
+  const yearShort = yearFull.slice(-2);
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  const monthShort = INDONESIAN_MONTHS[month - 1]?.[0] ?? '';
+  const monthFull = INDONESIAN_MONTHS[month - 1]?.[1] ?? monthShort;
+
+  const list = [
+    `${dd}/${mm}/${yearShort}`,
+    `${dd}/${mm}/${yearFull}`,
+    `${dd}-${mm}-${yearShort}`,
+    `${dd}-${mm}-${yearFull}`,
+    `${dd}.${mm}.${yearShort}`,
+    `${dd}.${mm}.${yearFull}`,
+    `${dd}/${mm}`,
+    `${dd}-${mm}`,
+  ];
+
+  if (day < 10 || month < 10) {
+    list.push(`${day}/${month}/${yearShort}`, `${day}/${month}/${yearFull}`);
+  }
+
+  if (monthShort) {
+    list.push(
+      `${dd} ${monthShort} ${yearShort}`,
+      `${dd} ${monthShort} ${yearFull}`,
+      `${dd} ${monthShort}`
+    );
+  }
+  if (monthFull && monthFull !== monthShort) {
+    list.push(`${dd} ${monthFull} ${yearFull}`, `${dd} ${monthFull}`);
+  }
+
+  return Array.from(new Set(list));
+}
+
+function decodeHtmlJsString(raw: string): string {
+  return raw
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    )
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    )
+    .replace(/\\\//g, '/')
+    .replace(/\\"/g, '"')
+    .replace(/\\'/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+/**
+ * Extracts sheet tab metadata (name + gid) from Google Sheets public htmlview/pubhtml markup.
+ */
+export function extractPublicTabsFromHtml(html: string): SheetTabMeta[] {
+  const seen = new Set<number>();
+  const tabs: SheetTabMeta[] = [];
+
+  const pushTab = (rawGid: string, rawTitle: string) => {
+    const sheetId = Number.parseInt(rawGid, 10);
+    const title = decodeHtmlJsString(rawTitle);
+    if (!Number.isFinite(sheetId) || !title || seen.has(sheetId)) return;
+    seen.add(sheetId);
+    tabs.push({
+      sheetId,
+      title,
+      index: tabs.length,
+    });
+  };
+
+  // Format 1: items.push({name: "23/12/26", pageUrl: "...", gid: "123456", ...})
+  const pushRe =
+    /items\.push\(\{[^}]*?name\s*:\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')[^}]*?gid\s*:\s*(?:"(\d+)"|'(\d+)'|(\d+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = pushRe.exec(html)) !== null) {
+    const title = match[1] ?? match[2] ?? '';
+    const gid = match[3] ?? match[4] ?? match[5] ?? '';
+    pushTab(gid, title);
+  }
+
+  // Format 2: <li id="sheet-button-123456"...><a ...>23/12/26</a></li>
+  if (tabs.length === 0) {
+    const liRe =
+      /id=["']sheet-button-(\d+)["'][^>]*>[\s\S]*?<a[^>]*>([^<]+)<\/a>/gi;
+    while ((match = liRe.exec(html)) !== null) {
+      pushTab(match[1], match[2]);
     }
   }
-  return fallback;
+
+  return tabs;
+}
+
+/**
+ * Finds an explicit date key (YYYYMMDD) in the top banner rows above the table header.
+ */
+export function detectSheetDateKey(
+  rows: string[][],
+  fallbackYear: number = getIndonesiaDate().getFullYear()
+): number | null {
+  const scanRows = Math.min(rows.length, 5);
+  for (let r = 0; r < scanRows; r++) {
+    const cells = (rows[r] ?? []).map(normalizeText).filter(Boolean);
+    if (cells.some((c) => isPrimaryItemHeader(c.toUpperCase()))) break;
+    for (const cell of cells) {
+      const dateKey = parseTabDateKey(cell, fallbackYear);
+      if (dateKey !== null) return dateKey;
+    }
+  }
+  return null;
+}
+
+/**
+ * Detects a readable Indonesian date or day label from top banner rows above the table header.
+ * Prefers explicit dates (e.g. "23/12/2026", "23/12/26") over weekday names (e.g. "RABU").
+ */
+export function detectSheetDayTitle(rows: string[][], fallback = 'Sheet Utama'): string {
+  const scanRows = Math.min(rows.length, 5);
+  let fallbackDay: string | null = null;
+  for (let r = 0; r < scanRows; r++) {
+    const cells = (rows[r] ?? []).map(normalizeText).filter(Boolean);
+    if (cells.some((c) => isPrimaryItemHeader(c.toUpperCase()))) break;
+    for (const cell of cells) {
+      if (parseTabDateKey(cell) !== null) return cell;
+      const upper = cell.toUpperCase();
+      if (!fallbackDay && INDONESIAN_DAYS.includes(upper)) {
+        fallbackDay = upper;
+      }
+    }
+  }
+  return fallbackDay ?? fallback;
 }
 
 /**
@@ -224,8 +394,10 @@ export function parseTabDateKey(
     }
   }
 
-  // 4) DD/MM or DD-MM without year
-  const dmOnly = upper.match(/\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\b/);
+  // 4) DD/MM or DD-MM without year (ignore inch/fraction pipe sizes like "1 1/4\"" or "1/2\"")
+  const dmOnly = upper.match(
+    /(?<!\d\s)\b(\d{1,2})\s*[-/.]\s*(\d{1,2})\b(?!\s*["”″']|\s*(?:IN|INCH|INCI|MM|CM|M)\b)/
+  );
   if (dmOnly) {
     const d = Number.parseInt(dmOnly[1], 10);
     const m = Number.parseInt(dmOnly[2], 10);
@@ -261,7 +433,7 @@ export function selectTargetSheet(
   mode: TabSyncMode,
   manualTitle?: string,
   urlGid?: number | null,
-  referenceDate: Date = new Date()
+  referenceDate: Date = getIndonesiaDate()
 ): SheetTabMeta | null {
   if (!sheets || sheets.length === 0) return null;
 

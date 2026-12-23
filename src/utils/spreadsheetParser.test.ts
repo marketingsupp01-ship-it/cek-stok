@@ -2,10 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
+  buildDateTabCandidates,
   colIndexToLetter,
   detectHeaderAndColumns,
+  detectSheetDateKey,
   detectSheetDayTitle,
+  extractPublicTabsFromHtml,
   extractSpreadsheetInfo,
+  formatDmyDate,
+  getIndonesiaDate,
+  getIndonesiaDateKey,
   parseCsvGrid,
   parseSheetGrid,
   parseStockNumber,
@@ -493,6 +499,67 @@ test('parseCsvGrid, detectSheetDayTitle, and real 3 uploaded CSV files compute r
   assert.equal(summary.totalStokAkhir, 73 + 89 + 303);
   assert.equal(summary.totalRusak, 3);
   assert.equal(summary.totalStokLayak, 72 + 88 + 302);
+});
+
+test('WIB date helpers, public tab extraction, and auto selection always pick latest date (e.g. 23/12/2026)', () => {
+  // 2026-12-22 19:22 PST === 2026-12-23 03:22 UTC === 2026-12-23 10:22 WIB
+  const pstEvening = new Date('2026-12-23T03:22:40Z');
+  const wibDate = getIndonesiaDate(pstEvening);
+  assert.equal(formatDmyDate(wibDate), '23/12/2026');
+  assert.equal(getIndonesiaDateKey(pstEvening), '2026-12-23');
+
+  // Date tab candidates include common Indonesian formats for 23/12/2026
+  const candidates = buildDateTabCandidates(wibDate);
+  assert.ok(candidates.includes('23/12/26'));
+  assert.ok(candidates.includes('23/12/2026'));
+  assert.ok(candidates.includes('23-12-26'));
+  assert.ok(candidates.includes('23-12-2026'));
+  assert.ok(candidates.includes('23.12.26'));
+  assert.ok(candidates.includes('23/12'));
+  assert.ok(candidates.includes('23 DES 26'));
+  assert.ok(candidates.includes('23 DES'));
+
+  // Extract tabs from Google Sheets htmlview JS snippet
+  const htmlSample = `
+    <script>
+      items.push({name: "17\\/12\\/26", pageUrl: "https://x", gid: "101", initialSheet: true});
+      items.push({name: "22\\/12\\/2026", pageUrl: "https://x", gid: "202", initialSheet: false});
+      items.push({name: "23\\/12\\/2026", pageUrl: "https://x", gid: "303", initialSheet: false});
+    </script>
+  `;
+  const extracted = extractPublicTabsFromHtml(htmlSample);
+  assert.equal(extracted.length, 3);
+  assert.deepEqual(
+    extracted.map((t) => `${t.sheetId}:${t.title}`),
+    ['101:17/12/26', '202:22/12/2026', '303:23/12/2026']
+  );
+
+  // Extract fallback <li id="sheet-button-..."> markup
+  const liHtml = `
+    <ul>
+      <li id="sheet-button-11"><a href="#">22-12-26</a></li>
+      <li id="sheet-button-22"><a href="#">23/12/2026</a></li>
+    </ul>
+  `;
+  assert.deepEqual(
+    extractPublicTabsFromHtml(liHtml).map((t) => `${t.sheetId}:${t.title}`),
+    ['11:22-12-26', '22:23/12/2026']
+  );
+
+  // Auto select picks 23/12/2026 over older tabs; before 23/12/2026 exists, picks newest 22/12/2026
+  assert.equal(
+    selectTargetSheet(extracted, 'auto', undefined, 101, wibDate)?.title,
+    '23/12/2026'
+  );
+  assert.equal(
+    selectTargetSheet(extracted.slice(0, 2), 'auto', undefined, 101, wibDate)?.title,
+    '22/12/2026'
+  );
+
+  // Banner detection prefers explicit date (23/12/2026) over weekday name (RABU)
+  const bannerRows = [['RABU', '23/12/2026'], ['NAMA', 'TEBAL']];
+  assert.equal(detectSheetDayTitle(bannerRows), '23/12/2026');
+  assert.equal(detectSheetDateKey(bannerRows, 2026), 20261223);
 });
 
 

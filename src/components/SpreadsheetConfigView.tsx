@@ -12,7 +12,11 @@ import type {
   DatabaseSyncStatus,
   TabSyncMode,
 } from '../types/inventory';
-import { extractSpreadsheetInfo } from '../utils/spreadsheetParser';
+import {
+  extractSpreadsheetInfo,
+  formatDmyDate,
+  getIndonesiaDate,
+} from '../utils/spreadsheetParser';
 
 interface SpreadsheetConfigViewProps {
   slots: DatabaseSlotConfig[];
@@ -37,6 +41,7 @@ export function SpreadsheetConfigView({
   const [draftSlots, setDraftSlots] = useState<DatabaseSlotConfig[]>(slots);
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const todayWibLabel = formatDmyDate(getIndonesiaDate());
 
   const updateSlot = (index: number, patch: Partial<DatabaseSlotConfig>) => {
     setSavedNotice(null);
@@ -62,8 +67,12 @@ export function SpreadsheetConfigView({
           <p className="mt-1 text-sm text-slate-600 max-w-2xl">
             Ke-3 database stok sudah tertanam permanen dan langsung bisa dicari
             tanpa login. Tempel link Google Spreadsheet publik (<em>Siapa saja
-            yang memiliki link dapat melihat</em>) jika ingin menyinkronkan
-            pembaruan harian secara otomatis dari Google Sheets.
+            yang memiliki link dapat melihat</em>) agar tab harian selalu
+            otomatis pindah ke tanggal terbaru (mis.{' '}
+            <strong className="font-mono-tabular text-slate-800">
+              {todayWibLabel}
+            </strong>
+            ).
           </p>
         </div>
         <button
@@ -217,7 +226,7 @@ export function SpreadsheetConfigView({
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-700 focus:ring-1 focus:ring-blue-700"
                     >
                       <option value="auto">
-                        Otomatis (Hari Ini / Tab Terbaru)
+                        Otomatis ({todayWibLabel})
                       </option>
                       <option value="latest">Selalu Tab Paling Akhir</option>
                       <option value="first">Selalu Tab Pertama</option>

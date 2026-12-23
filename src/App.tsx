@@ -20,6 +20,11 @@ import type {
   StockItem,
   TabSyncMode,
 } from './types/inventory';
+import {
+  formatDmyDate,
+  getIndonesiaDate,
+  getIndonesiaDateKey,
+} from './utils/spreadsheetParser';
 
 function getInitialSnapshot(initialSlots: DatabaseSlotConfig[]) {
   const results = initialSlots.map((slot) =>
@@ -70,10 +75,19 @@ export default function App() {
     new Date().toISOString()
   );
   const [tabSwitchNotice, setTabSwitchNotice] = useState<string | null>(null);
+  const [todayWibLabel, setTodayWibLabel] = useState<string>(() =>
+    formatDmyDate(getIndonesiaDate())
+  );
 
-  const prevTabsRef = useRef<Record<string, string>>({});
+  const prevTabsRef = useRef<Record<string, string>>(
+    Object.fromEntries(
+      initialData.statuses
+        .filter((s) => s.status === 'success' && s.activeTabTitle)
+        .map((s) => [s.databaseId, s.activeTabTitle as string])
+    )
+  );
   const lastSyncEpochRef = useRef<number>(Date.now());
-  const lastSyncDateRef = useRef<string>(new Date().toDateString());
+  const lastSyncDateRef = useRef<string>(getIndonesiaDateKey());
 
   const hasLiveLinks = useMemo(
     () => slots.some((s) => s.enabled && s.urlOrId.trim().length > 0),
@@ -109,7 +123,8 @@ export default function App() {
       }
 
       lastSyncEpochRef.current = Date.now();
-      lastSyncDateRef.current = new Date().toDateString();
+      lastSyncDateRef.current = getIndonesiaDateKey();
+      setTodayWibLabel(formatDmyDate(getIndonesiaDate()));
       setStatuses(nextStatuses);
       setItems(results.flatMap((r) => r.items));
       setLastSyncedAt(new Date().toISOString());
@@ -128,9 +143,25 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-refresh interval + midnight date-rollover + focus/visibility detection for live links
+  // Keep WIB date label fresh + auto-refresh interval + midnight WIB rollover + focus detection
   useEffect(() => {
-    if (!hasLiveLinks) return;
+    const dateWatchTimer = window.setInterval(() => {
+      const currentKey = getIndonesiaDateKey();
+      if (currentKey !== lastSyncDateRef.current) {
+        setTodayWibLabel(formatDmyDate(getIndonesiaDate()));
+        if (hasLiveLinks) {
+          void runSync(slots);
+        } else {
+          lastSyncDateRef.current = currentKey;
+        }
+      }
+    }, 30000);
+
+    if (!hasLiveLinks) {
+      return () => {
+        window.clearInterval(dateWatchTimer);
+      };
+    }
 
     const intervalTimer =
       settings.autoRefreshSeconds > 0
@@ -139,16 +170,10 @@ export default function App() {
           }, settings.autoRefreshSeconds * 1000)
         : null;
 
-    const dateWatchTimer = window.setInterval(() => {
-      if (new Date().toDateString() !== lastSyncDateRef.current) {
-        void runSync(slots);
-      }
-    }, 30000);
-
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'hidden') return;
       const elapsed = Date.now() - lastSyncEpochRef.current;
-      const dateChanged = new Date().toDateString() !== lastSyncDateRef.current;
+      const dateChanged = getIndonesiaDateKey() !== lastSyncDateRef.current;
       if (dateChanged || elapsed >= 15000) {
         void runSync(slots);
       }
@@ -213,6 +238,7 @@ export default function App() {
             isSyncing={isSyncing}
             lowStockThreshold={settings.lowStockThreshold}
             lastSyncedAt={lastSyncedAt}
+            todayWibLabel={todayWibLabel}
             tabSwitchNotice={tabSwitchNotice}
             onDismissTabNotice={() => setTabSwitchNotice(null)}
             onChangeSlotTab={(databaseId, tabMode, manualTabTitle) =>

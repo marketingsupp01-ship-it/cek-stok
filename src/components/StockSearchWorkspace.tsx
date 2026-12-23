@@ -22,6 +22,7 @@ interface StockSearchWorkspaceProps {
   isSyncing: boolean;
   lowStockThreshold: number;
   lastSyncedAt: string | null;
+  todayWibLabel: string;
   tabSwitchNotice: string | null;
   onDismissTabNotice: () => void;
   onChangeSlotTab: (
@@ -40,6 +41,7 @@ export function StockSearchWorkspace({
   isSyncing,
   lowStockThreshold,
   lastSyncedAt,
+  todayWibLabel,
   tabSwitchNotice,
   onDismissTabNotice,
   onChangeSlotTab,
@@ -289,13 +291,11 @@ export function StockSearchWorkspace({
             </div>
             {syncedSuccessCount > 0 && (
               <div className="mt-1 text-[11px] text-slate-500 truncate">
-                Tab aktif:{' '}
-                <span className="font-mono-tabular font-medium text-slate-700">
-                  {activeDbStatuses
-                    .filter((s) => s.status === 'success' && s.activeTabTitle)
-                    .map((s) => s.activeTabTitle)
-                    .join(' · ')}
-                </span>
+                Target tgl:{' '}
+                <span className="font-mono-tabular font-semibold text-slate-700">
+                  {todayWibLabel}
+                </span>{' '}
+                (WIB)
               </div>
             )}
           </div>
