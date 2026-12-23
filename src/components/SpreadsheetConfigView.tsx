@@ -255,11 +255,14 @@ export function SpreadsheetConfigView({
                           className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-blue-700"
                         >
                           <option value="">-- Pilih Tab --</option>
-                          {status.availableTabs.map((t) => (
-                            <option key={t.sheetId} value={t.title}>
-                              {t.title}
-                            </option>
-                          ))}
+                          {status.availableTabs
+                            .slice(-30)
+                            .reverse()
+                            .map((t) => (
+                              <option key={t.sheetId} value={t.title}>
+                                {t.title}
+                              </option>
+                            ))}
                         </select>
                       ) : (
                         <input

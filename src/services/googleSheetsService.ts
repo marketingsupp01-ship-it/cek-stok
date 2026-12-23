@@ -184,7 +184,7 @@ async function fetchPublicSheetTabs(
 
   for (const url of urls) {
     try {
-      const res = await fetchWithTimeout(url, 3000);
+      const res = await fetchWithTimeout(url, 8000);
       if (!res.ok) continue;
       const html = await res.text();
       const tabs = extractPublicTabsFromHtml(html);
@@ -238,18 +238,20 @@ async function fetchPublicSpreadsheetCsv(
       )}&${bust}`
     );
   } else if (options.gid !== null) {
-    candidates.push(
-      `https://docs.google.com/spreadsheets/d/${encodedId}/gviz/tq?tqx=out:csv&gid=${options.gid}&${bust}`
-    );
+    // Prefer export?format=csv because it preserves exact raw headers (STOK AKHIR GUDANG, RUSAK)
+    // and returns Access-Control-Allow-Origin: *
     candidates.push(
       `https://docs.google.com/spreadsheets/d/${encodedId}/export?format=csv&gid=${options.gid}&${bust}`
     );
+    candidates.push(
+      `https://docs.google.com/spreadsheets/d/${encodedId}/gviz/tq?tqx=out:csv&gid=${options.gid}&${bust}`
+    );
   } else {
     candidates.push(
-      `https://docs.google.com/spreadsheets/d/${encodedId}/gviz/tq?tqx=out:csv&${bust}`
+      `https://docs.google.com/spreadsheets/d/${encodedId}/export?format=csv&${bust}`
     );
     candidates.push(
-      `https://docs.google.com/spreadsheets/d/${encodedId}/export?format=csv&${bust}`
+      `https://docs.google.com/spreadsheets/d/${encodedId}/gviz/tq?tqx=out:csv&${bust}`
     );
   }
 
@@ -576,7 +578,7 @@ export async function syncDatabaseSlot(
         totalRusak: embeddedFallback?.syncStatus.totalRusak ?? 0,
         totalStokLayak: embeddedFallback?.syncStatus.totalStokLayak ?? 0,
         lastSyncedAt: new Date().toISOString(),
-        sourceType: 'live',
+        sourceType: embeddedFallback ? 'embedded' : 'live',
         status: 'error',
         errorMessage: `${msg}${
           embeddedFallback

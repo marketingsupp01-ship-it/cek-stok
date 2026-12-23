@@ -1,7 +1,7 @@
 import { EMBEDDED_DATABASES } from '../data/embeddedSheets';
 import type { DatabaseSlotConfig } from '../types/inventory';
 
-const SLOTS_STORAGE_KEY = 'cekstok_gudang_slots_v2';
+const SLOTS_STORAGE_KEY = 'cekstok_gudang_slots_v3';
 const SETTINGS_STORAGE_KEY = 'cekstok_gudang_settings_v1';
 
 export interface AppSettings {
@@ -13,21 +13,24 @@ export const DEFAULT_SLOTS: DatabaseSlotConfig[] = [
   {
     id: 'db-1',
     label: EMBEDDED_DATABASES['db-1'].defaultLabel,
-    urlOrId: '',
+    urlOrId:
+      'https://docs.google.com/spreadsheets/d/1gTv8eRoj_bXl6iBNTQmKQP8-FePBhLWcykp66kpWN24/edit?gid=1674934557#gid=1674934557',
     enabled: true,
     tabMode: 'auto',
   },
   {
     id: 'db-2',
     label: EMBEDDED_DATABASES['db-2'].defaultLabel,
-    urlOrId: '',
+    urlOrId:
+      'https://docs.google.com/spreadsheets/d/1Y3gagZTqUR7MLz2bh3yBuHrMRO6eLscq1vKH69hssEE/edit?gid=257660095#gid=257660095',
     enabled: true,
     tabMode: 'auto',
   },
   {
     id: 'db-3',
     label: EMBEDDED_DATABASES['db-3'].defaultLabel,
-    urlOrId: '',
+    urlOrId:
+      'https://docs.google.com/spreadsheets/d/1JvZsjMM3oa4a1pkPDmMWVlFa-iUOdvyHL-FWiizEGkc/edit?gid=458451530#gid=458451530',
     enabled: true,
     tabMode: 'auto',
   },

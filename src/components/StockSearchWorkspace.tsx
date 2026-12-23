@@ -369,11 +369,14 @@ export function StockSearchWorkspace({
                             ? `Otomatis (${db.activeTabTitle})`
                             : 'Otomatis (Tab Terbaru)'}
                         </option>
-                        {visibleTabs.map((tab) => (
-                          <option key={tab.sheetId} value={tab.title}>
-                            {tab.title}
-                          </option>
-                        ))}
+                        {visibleTabs
+                          .slice(-30)
+                          .reverse()
+                          .map((tab) => (
+                            <option key={tab.sheetId} value={tab.title}>
+                              {tab.title}
+                            </option>
+                          ))}
                       </select>
                     </div>
                   )}
