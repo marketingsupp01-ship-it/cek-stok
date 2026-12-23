@@ -11,9 +11,11 @@ import {
   formatAuthErrorMessage,
   getAccessToken,
   googleSignIn,
+  googleSignInRedirect,
   initAuth,
   logout,
 } from './services/firebaseAuth';
+import { isPopupRelatedError } from './utils/authHelpers';
 import {
   AuthExpiredError,
   syncDatabaseSlot,
@@ -42,6 +44,7 @@ export default function App() {
   const [needsAuth, setNeedsAuth] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [showRedirectOption, setShowRedirectOption] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
 
@@ -80,6 +83,7 @@ export default function App() {
     setStatuses([]);
     setItems([]);
     setLastSyncedAt(null);
+    lastSyncEpochRef.current = 0;
     setNeedsAuth(true);
     setAuthNotice(
       message ?? 'Sesi akses Google Sheets berakhir. Silakan masuk ulang.'
@@ -140,7 +144,7 @@ export default function App() {
     [handleAuthExpired]
   );
 
-  // Initialize Firebase Auth listener (token strictly in memory)
+  // Initialize Firebase Auth listener + check redirect return (token strictly in memory)
   useEffect(() => {
     const unsubscribe = initAuth(
       (signedInUser, accessToken) => {
@@ -148,16 +152,26 @@ export default function App() {
         setToken(accessToken);
         setNeedsAuth(false);
         setIsCheckingAuth(false);
+        setShowRedirectOption(false);
+        setAuthNotice(null);
+        // Auto-sync right away after returning from a Google redirect sign-in
+        if (lastSyncEpochRef.current === 0) {
+          void runSync(slotsRef.current, accessToken);
+        }
       },
-      () => {
+      (redirectNotice) => {
         setUser(null);
         setToken(null);
         setNeedsAuth(true);
         setIsCheckingAuth(false);
+        if (redirectNotice) {
+          setAuthNotice(redirectNotice);
+          setShowRedirectOption(true);
+        }
       }
     );
     return unsubscribe;
-  }, []);
+  }, [runSync]);
 
   // Keep WIB date label fresh + auto-refresh + midnight rollover + focus re-sync when signed in
   useEffect(() => {
@@ -215,13 +229,29 @@ export default function App() {
         setUser(result.user);
         setToken(result.accessToken);
         setNeedsAuth(false);
+        setShowRedirectOption(false);
         setActiveTab('search');
         await runSync(slotsRef.current, result.accessToken);
       }
     } catch (err) {
       console.error('Login failed:', err);
+      if (isPopupRelatedError(err)) {
+        setShowRedirectOption(true);
+      }
       setAuthNotice(formatAuthErrorMessage(err));
     } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleRedirectLogin = async () => {
+    setIsSigningIn(true);
+    setAuthNotice(null);
+    try {
+      await googleSignInRedirect();
+    } catch (err) {
+      console.error('Redirect login failed:', err);
+      setAuthNotice(formatAuthErrorMessage(err));
       setIsSigningIn(false);
     }
   };
@@ -287,8 +317,10 @@ export default function App() {
     return (
       <GoogleSignInScreen
         onSignIn={() => void handleLogin()}
+        onRedirectSignIn={() => void handleRedirectLogin()}
         isSigningIn={isSigningIn}
         notice={authNotice}
+        showRedirectOption={showRedirectOption}
         todayWibLabel={todayWibLabel}
       />
     );

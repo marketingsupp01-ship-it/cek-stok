@@ -1,15 +1,19 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   type User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 const auth = getAuth(app);
+
+const REDIRECT_PENDING_KEY = 'cekstok_redirect_pending';
 
 export const SHEETS_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets.readonly',
@@ -26,23 +30,97 @@ let isSigningIn = false;
 // Keep the OAuth access token strictly in memory (never localStorage/sessionStorage).
 let cachedAccessToken: string | null = null;
 
+function setRedirectPending(active: boolean): void {
+  try {
+    if (active) {
+      sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+    } else {
+      sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+function consumeRedirectPending(): boolean {
+  try {
+    const val = sessionStorage.getItem(REDIRECT_PENDING_KEY);
+    sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    return val === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function initAuth(
   onAuthSuccess?: (user: User, token: string) => void,
-  onAuthFailure?: () => void
+  onAuthFailure?: (redirectNotice?: string) => void
 ) {
-  return onAuthStateChanged(auth, (user: User | null) => {
-    if (user) {
-      if (cachedAccessToken) {
-        onAuthSuccess?.(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        onAuthFailure?.();
+  let active = true;
+  let redirectCheckDone = false;
+  let redirectErrorNotice: string | undefined;
+
+  const resolveState = (user: User | null) => {
+    if (!active) return;
+    if (user && cachedAccessToken) {
+      onAuthSuccess?.(user, cachedAccessToken);
+    } else if (!isSigningIn && redirectCheckDone) {
+      if (!cachedAccessToken) {
+        onAuthFailure?.(redirectErrorNotice);
+        redirectErrorNotice = undefined;
       }
-    } else {
-      cachedAccessToken = null;
-      onAuthFailure?.();
     }
+  };
+
+  // First, check if the page just returned from a Google signInWithRedirect flow (iPhone/mobile).
+  void getRedirectResult(auth)
+    .then((result) => {
+      if (!active) return;
+      const wasRedirectPending = consumeRedirectPending();
+      if (result) {
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        if (credential?.accessToken) {
+          cachedAccessToken = credential.accessToken;
+          redirectCheckDone = true;
+          onAuthSuccess?.(result.user, cachedAccessToken);
+          return;
+        }
+        redirectErrorNotice =
+          'Berhasil masuk, tetapi izin akses Google Sheets belum diterima. Silakan coba lagi dan centang izin Google Sheets.';
+      } else if (wasRedirectPending) {
+        redirectErrorNotice =
+          'Safari memblokir sesi kembali dari Google. Di Pengaturan iPhone → Safari, matikan sementara "Cegah Pelacakan Lintas Situs" (Prevent Cross-Site Tracking), atau buka aplikasi menggunakan Chrome.';
+      }
+    })
+    .catch((err: unknown) => {
+      consumeRedirectPending();
+      if (!active) return;
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      redirectErrorNotice = code
+        ? `Gagal menyelesaikan login redirect (${code}). Pastikan tidak menggunakan mode Privat/Incognito.`
+        : 'Gagal menyelesaikan login redirect dari Google. Silakan coba lagi.';
+    })
+    .finally(() => {
+      if (!active) return;
+      redirectCheckDone = true;
+      resolveState(auth.currentUser);
+    });
+
+  const unsubscribe = onAuthStateChanged(auth, (user: User | null) => {
+    if (!active) return;
+    if (!user) {
+      cachedAccessToken = null;
+    }
+    resolveState(user);
   });
+
+  return () => {
+    active = false;
+    unsubscribe();
+  };
 }
 
 export async function googleSignIn(): Promise<{
@@ -63,6 +141,18 @@ export async function googleSignIn(): Promise<{
   }
 }
 
+export async function googleSignInRedirect(): Promise<void> {
+  isSigningIn = true;
+  setRedirectPending(true);
+  try {
+    await signInWithRedirect(auth, provider);
+  } catch (err) {
+    setRedirectPending(false);
+    isSigningIn = false;
+    throw err;
+  }
+}
+
 export async function getAccessToken(): Promise<string | null> {
   return cachedAccessToken;
 }
@@ -73,22 +163,8 @@ export function clearCachedAccessToken(): void {
 
 export async function logout(): Promise<void> {
   cachedAccessToken = null;
+  setRedirectPending(false);
   await auth.signOut();
 }
 
-export function formatAuthErrorMessage(err: unknown): string {
-  const code =
-    err && typeof err === 'object' && 'code' in err
-      ? String((err as { code?: unknown }).code)
-      : '';
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return 'Proses masuk dibatalkan. Silakan klik tombol Sign in with Google lagi.';
-  }
-  if (code === 'auth/popup-blocked') {
-    return 'Pop-up login diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.';
-  }
-  if (code === 'auth/unauthorized-domain') {
-    return 'Domain ini belum diizinkan pada pengaturan login Google. Buka melalui URL resmi aplikasi atau tambahkan domain ini di Google/Firebase Console.';
-  }
-  return 'Gagal masuk ke Google Sheets. Pastikan pop-up diizinkan lalu coba lagi.';
-}
+export { formatAuthErrorMessage } from '../utils/authHelpers';
